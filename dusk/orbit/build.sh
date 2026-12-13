@@ -4,6 +4,7 @@ mkdir -p build/lib/arm64-v8a
 source_dir=.
 extra=""
 if [ "${TIDE:-}" = 1 ]; then source_dir=../orbit; extra="-DTIDE -I."; fi
+if [ "${EXTERNAL:-}" = 1 ]; then extra="-DTIDE -DEXTERNAL -I../tide -I../external"; fi
 python3 "$source_dir"/translate.py > build/shaders.h
 T=aarch64-linux-gnu
 for mode in cli app; do

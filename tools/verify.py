@@ -23,6 +23,8 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run([sys.executable,"test.py","--offline"],cwd=d/"orbit",check=True)
     print("Passed Orbit shader checks and captured graphics regression")
     run(d/"tide","assets.py")
+    for script in ("check.py","test_disc.py"):
+        print(run(d/"external",script).strip())
     subprocess.run([sys.executable,"check.py","--offline"],cwd=d/"tide",check=True)
     subprocess.run([sys.executable,'tests/check.py','tests/zenfone.bin'],cwd=d,check=True)
     for script in ['ppe.py','translate.py','analyse.py','scaling_analysis.py','heavy_analysis.py']:

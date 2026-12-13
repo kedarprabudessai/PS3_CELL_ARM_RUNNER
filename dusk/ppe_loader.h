@@ -13,7 +13,7 @@ typedef struct {
 typedef struct {
     uint8_t *memory;
     size_t capacity;
-    uint64_t start;
+    uint64_t start, toc;
     unsigned count;
     PpeSegment segments[PPE_MAX_LOADS];
 } PpeImage;
@@ -34,8 +34,8 @@ static int ppe_can_fetch(const PpeImage *im, uint64_t at) {
 
 // Direct-entry, big-endian ELF64 PowerPC executables. The caller owns a
 // separate guest RAM buffer. Validate every segment before changing RAM.
-static int ppe_load(PpeImage *out, uint8_t *memory, size_t capacity,
-                    const uint8_t *elf, size_t length) {
+static int ppe_load_entry(PpeImage *out, uint8_t *memory, size_t capacity,
+                    const uint8_t *elf, size_t length, int descriptor) {
     if (length < 64 || be32(elf)!=0x7f454c46 || elf[4]!=2 || elf[5]!=2 ||
         elf[6]!=1 || be16(elf+16)!=2 || be16(elf+18)!=21 || be32(elf+20)!=1 ||
         be16(elf+52)!=64 || be16(elf+54)!=56) return 0;
@@ -63,6 +63,23 @@ static int ppe_load(PpeImage *out, uint8_t *memory, size_t capacity,
         }
         im.segments[im.count++]=seg;
     }
+    if (descriptor) {
+        // Big-endian 32-bit code and TOC pointers in a file-backed segment.
+        int found=0;
+        if (im.start%4) return 0;
+        for (unsigned i=0;i<im.count;i++) {
+            const PpeSegment *seg=&im.segments[i];
+            if (seg->file_size<8 || im.start<seg->address ||
+                im.start-seg->address>seg->file_size-8) continue;
+            const uint8_t *opd=elf+seg->offset+(im.start-seg->address);
+            im.start=be32(opd);
+            im.toc=be32(opd+4);
+            if (im.toc>=capacity) return 0;
+            found=1;
+            break;
+        }
+        if (!found) return 0;
+    }
     if (!ppe_can_fetch(&im, im.start)) return 0;
     for (unsigned i=0; i<im.count; ++i) {
         PpeSegment seg=im.segments[i];
@@ -72,5 +89,9 @@ static int ppe_load(PpeImage *out, uint8_t *memory, size_t capacity,
     }
     *out=im;
     return 1;
+}
+static int ppe_load(PpeImage *out, uint8_t *memory, size_t capacity,
+                    const uint8_t *elf, size_t length) {
+    return ppe_load_entry(out,memory,capacity,elf,length,0);
 }
 #endif

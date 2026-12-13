@@ -30,6 +30,8 @@ def decode(pc,w):
  ops.update({201:f'~({A}&{B})',73:f'~({A}|{B})',585:f'~({A}^{B})',713:f'{A}|~{B}',
              576:f'(V)((SignedWords){A}>(SignedWords){B})'})
  val=ops.get(op)
+ if op==83:val=f"(V)(((ByteVec){A}>(ByteVec){B})&((ByteVec){A}-(ByteVec){B}) | ((ByteVec){A}<=(ByteVec){B})&((ByteVec){B}-(ByteVec){A}))"
+ if op==211:val=f"(V)(((ByteVec){A}|(ByteVec){B})-(((ByteVec){A}^(ByteVec){B})>>1))"
  if op&~7==96:val=f'splat({d})-{A}'
  if op==708:val=f'(V)((F){A}+(F){B})'
  if op&~3==516:val=f'splat({i})'

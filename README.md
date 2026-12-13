@@ -10,6 +10,8 @@ An experimental Cell-to-ARM64 runtime for Android. The current demo, **Dusk**, t
 
 [Experiment 17 · Tide](dusk/tide/README.md) connects an original PowerPC guest and six translated SPU jobs to the Orbit renderer, input and PCM audio.
 
+[Experiment 18](dusk/external/README.md) loads external PowerPC test executables on ARM64 and adds local disc metadata checks.
+
 ## Start here
 
 Use Python 3 and FFmpeg on Linux to replay the archived checks. This does not connect to a device or run a host CPU benchmark.

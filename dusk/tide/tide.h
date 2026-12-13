@@ -22,7 +22,9 @@ static void tick(U phase,U mode,int verify){
     len=WORDS;
     CHECK(replay()==N);
 }
-#ifndef APP
+#ifdef EXTERNAL
+#include "runner.h"
+#elif !defined(APP)
 asm(".global _start\n_start: b run");
 extern long write(int,const void*,L);
 extern void _exit(int);
