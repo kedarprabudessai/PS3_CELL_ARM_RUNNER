@@ -1,4 +1,5 @@
 asm(".global _start\n_start: ldr x0,[sp]\n ldr x1,[sp,#16]\n b run");
+extern int run_process(void),enable_cache(int);
 extern int read_guest(int),probe(void),printf(const char*,...),fflush(void*);
 extern void pool(U),_exit(int);
 extern int clock_gettime(int,L*),usleep(U);
@@ -12,14 +13,22 @@ static L hash(const void *data,U size){
     return h;
 }
 void run(L argc,char *arg){
-    int descriptor=argc==2&&arg[0]=='d';
+    int descriptor=argc==2&&(arg[0]=='d'||arg[0]=='r');
     if(!read_guest(descriptor)){printf("invalid or unsupported ELF\n");fflush(0);_exit(2);}
     if(argc==2&&arg[0]=='i'){printf("Mapped, inspection only\n");fflush(0);_exit(0);}
+    if(descriptor&&arg[0]=='r'){fflush(0);int ok=run_process();fflush(0);_exit(!ok);}
     if(argc==1||descriptor){int ok=probe();fflush(0);_exit(!ok);}
-    int stress=arg[0]=='s';
+    int stress=arg[0]=='s',bench=arg[0]=='b';
+    if(arg[0]=='k'){printf("cache=%d\n",enable_cache(1));fflush(0);_exit(0);}
+    if(!bench)enable_cache(1);
     init(0);setup();
-    for(U block=0;block<(stress?20:4);block++){
+    for(U block=0;block<(stress?20:bench?8:4);block++){
         U n=((U[]){1,2,3,6})[(block+block/4)%4];
+        if(bench){
+            n=1;
+            int want=(block%4==1||block%4==2);
+            CHECK(enable_cache(want)==want);
+        }
         pool(n);
         for(U j=0;j<240;j++){
             U mode=j/120,phase=j%120;
