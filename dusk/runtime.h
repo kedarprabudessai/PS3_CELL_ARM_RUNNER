@@ -1,5 +1,9 @@
+#ifdef TIDE
+#include <stdint.h>
+#else
 #ifndef SPU_STANDALONE
 #include <vulkan/vulkan_core.h>
+#endif
 #endif
 typedef int SignedWords __attribute__((vector_size(16)));
 typedef float F __attribute__((vector_size(16)));
@@ -7,6 +11,11 @@ typedef unsigned U;
 typedef unsigned long L;
 typedef unsigned char B;
 typedef U V __attribute__((vector_size(16)));
+#ifdef TIDE
+extern int __android_log_print(int,const char*,const char*,...);
+extern void abort(void);
+#define MUST(x) do{if(!(x)){__android_log_print(6,"Tide17","%s line %d %s",__FILE__,__LINE__,#x);abort();}}while(0)
+#else
 static long call(long id,L a,L b,L c){
  register L x0 asm("x0")=a,x1 asm("x1")=b,x2 asm("x2")=c,x8 asm("x8")=id;
  asm volatile("svc 0":"+r"(x0):"r"(x1),"r"(x2),"r"(x8):"memory","cc");return x0;}
@@ -22,6 +31,7 @@ asm(".global _start\n_start: b run");
 #endif
 static L now(void){L t[2];MUST(!clock(t));return t[0]*1000000000+t[1];}
 static void emit(B *p,L n){while(n){long k=send(p,n);MUST(k>0);p+=k;n-=k;}}
+#endif
 typedef struct {U local,external,size,tag,command;} Dma;
 typedef struct {
     Dma queue[16];

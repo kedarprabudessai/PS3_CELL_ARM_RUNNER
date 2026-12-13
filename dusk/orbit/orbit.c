@@ -13,7 +13,12 @@ enum {W=960,H=540,CAP=25000};
 static EGLDisplay display;
 static EGLSurface surface;
 static EGLContext context;
-static U program[2],vbo,texture;
+#ifdef TIDE
+#define PROGRAMS 4
+#else
+#define PROGRAMS 2
+#endif
+static U program[PROGRAMS],vbo,texture;
 static U shader(U type,const char *src){
  U s=glCreateShader(type);glShaderSource(s,1,&src,0);glCompileShader(s);
  int ok;glGetShaderiv(s,GL_COMPILE_STATUS,&ok);
@@ -31,10 +36,14 @@ static void init(EGLNativeWindowType win){
  CHECK(eglMakeCurrent(display,surface,surface,context));
  LOG("%s %s",glGetString(GL_RENDERER),glGetString(GL_VERSION));
  glDisable(GL_DITHER);glDepthFunc(GL_LESS);
- for(int i=0;i<2;i++){
+ for(int i=0;i<PROGRAMS;i++){
  U p=program[i]=glCreateProgram();
- glAttachShader(p,shader(GL_VERTEX_SHADER,i?refv:vs));
- glAttachShader(p,shader(GL_FRAGMENT_SHADER,i?reff:fs));
+ glAttachShader(p,shader(GL_VERTEX_SHADER,(i&1)?refv:vs));
+ const char *fragment=(i&1)?reff:fs;
+#ifdef TIDE
+ if(i>=2)fragment=i==3?addref:addfs;
+#endif
+ glAttachShader(p,shader(GL_FRAGMENT_SHADER,fragment));
  glLinkProgram(p);int ok;glGetProgramiv(p,GL_LINK_STATUS,&ok);CHECK(ok);}
  glGenBuffers(1,&vbo);glBindBuffer(GL_ARRAY_BUFFER,vbo);
  for(L i=0;i<3;i++){glEnableVertexAttribArray(i);glVertexAttribPointer(i,4,GL_FLOAT,0,48,(void*)(16*i));}
@@ -46,6 +55,7 @@ static void init(EGLNativeWindowType win){
 typedef struct {float pos[4],rgba[4],uv[4];} Vertex;
 static Vertex mesh[CAP];
 static U fifo[CAP*15],len;
+#ifndef TIDE
 static void emit(U x){CHECK(len<CAP*15);fifo[len++]=__builtin_bswap32(x);}
 static void state(U addr,U x){emit((1<<18)|addr);emit(x);}
 static void vec(U addr,float a,float b,float c,float d){
@@ -53,6 +63,7 @@ static void vec(U addr,float a,float b,float c,float d){
  for(int i=0;i<4;i++)emit(v.u[i]);
 }
 static void begin(U depth){len=0;state(0xa74,depth);state(0x1808,5);}
+#endif
 static int replay(void){
  U count=0,stage=0,depth=0;
  for(U i=0;i<len;){
@@ -74,6 +85,7 @@ static int replay(void){
  }}
  return 0;
 }
+#ifndef TIDE
 static void face(float x,float y,float z,float w,float h,float d,U rgb,float shade){
  for(int i=0;i<6;i++){
  int u=(0x16>>i)&1,v=(0x34>>i)&1;
@@ -105,6 +117,7 @@ static int city(void){
  box(0,4.8f,0,.32f,.64f,0xffed92);
  state(0x1808,0);int n=replay();CHECK(n);return n;
 }
+#endif
 static void draw(int n,int ref,float a,int scene){
  int w,h;eglQuerySurface(display,surface,EGL_WIDTH,&w);eglQuerySurface(display,surface,EGL_HEIGHT,&h);
  glViewport(0,0,w,h);glClearColor(.045f,.065f,.16f,1);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
@@ -114,7 +127,9 @@ static void draw(int n,int ref,float a,int scene){
  float id[]={1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
  U p=program[ref];glUseProgram(p);glUniform4fv(glGetUniformLocation(p,"rows"),4,scene?cam:id);
  glDrawArrays(GL_TRIANGLES,0,n);CHECK(!glGetError());}
-#ifndef APP
+#ifdef TIDE
+#include "tide.h"
+#elif !defined(APP)
 extern long write(int,const void*,L);
 extern void _exit(int);
 asm(".global _start\n_start: b run");

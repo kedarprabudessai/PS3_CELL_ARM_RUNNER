@@ -61,8 +61,8 @@ def translate(vp, fp):
             check(a >> 1 == 0x17009e00 >> 1 and b == 0x1dc801 and c == 0)
             f += 'R0 = texture(unit0, tex0.xy);\n'
         else:
-            check(a == 0x02003e01 and b == 0x1dc800 and c == 0x1c801)
-            f += 'R0 *= diffuse;\n'
+            check(a in (0x02003e01,0x03003e01) and b == 0x1dc800 and c == 0x1c801)
+            f += 'R0 *= diffuse;\n' if a == 0x02003e01 else 'R0 += diffuse;\n'
     return v+'}', f+'}'
 
 
@@ -82,5 +82,10 @@ if __name__ == '__main__':
         raise RuntimeError('invalid FP accepted')
     refv = V + 'gl_Position=p*mat4(rows[0],rows[1],rows[2],rows[3]); diffuse=color; tex0=uv;}'
     reff = F + 'R0=diffuse*texture(unit0,tex0.xy);}'
+    _, add = translate(VP, [FP[0], (0x03003e01, *FP[1][1:])])
+    print('#ifdef TIDE')
+    for name, code in [('addfs',add),('addref',reff.replace('diffuse*','diffuse+'))]:
+        print('static const char *'+name+'='+json.dumps(code)+';')
+    print('#endif')
     for name, code in zip(('vs','fs','refv','reff'), (vs,fs,refv,reff)):
         print('static const char *'+name+'='+json.dumps(code)+';')

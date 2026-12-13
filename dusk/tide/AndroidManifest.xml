@@ -1,0 +1,12 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.cellarmlab.tide">
+ <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="28"/>
+ <application android:hasCode="false" android:label="Tide 17" android:allowBackup="false" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
+  <activity android:name="android.app.NativeActivity" android:screenOrientation="landscape" android:exported="true" android:showWhenLocked="true" android:turnScreenOn="true" android:configChanges="orientation|screenSize|keyboardHidden">
+   <meta-data android:name="android.app.lib_name" android:value="orbit"/>
+   <intent-filter>
+    <action android:name="android.intent.action.MAIN"/>
+    <category android:name="android.intent.category.LAUNCHER"/>
+   </intent-filter>
+  </activity>
+ </application>
+</manifest>

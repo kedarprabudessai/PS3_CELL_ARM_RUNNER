@@ -8,6 +8,8 @@ An experimental Cell-to-ARM64 runtime for Android. The current demo, **Dusk**, t
 
 [Experiment 16 · Orbit](dusk/orbit/README.md) adds a standalone ARM64 OpenGL ES scene with shader and presentation checks.
 
+[Experiment 17 · Tide](dusk/tide/README.md) connects an original PowerPC guest and six translated SPU jobs to the Orbit renderer, input and PCM audio.
+
 ## Start here
 
 Use Python 3 and FFmpeg on Linux to replay the archived checks. This does not connect to a device or run a host CPU benchmark.
