@@ -30,3 +30,14 @@ for kind,count in runs:
     print(kind,'workers, median ms, p95 ms, frames over 16.67ms')
     for n,v in samples.items():
         print(n,round(statistics.median(v),3),round(sorted(v)[len(v)*95//100-1],3),sum(x>1000/60 for x in v))
+if (folder/'bench.csv').exists():
+    with (folder/'bench.csv').open() as f: rows=list(csv.reader(f))
+    if len(rows)!=1920:raise ValueError("incomplete benchmark")
+    for index,row in enumerate(rows):
+        block,n,j,mid,end=map(int,row[:5])
+        if (block,j)!=divmod(index,240) or n!=1 or not 0<mid<=end:raise ValueError(row)
+        if tuple(int(x,16) for x in row[5:])!=gold[j]:raise ValueError(row)
+    for fast in (False,True):
+        part=[r for r in rows if (int(r[0])%4 in (1,2))==fast]
+        print("cached" if fast else "interpreter","median tick and render ms",
+              *(round(statistics.median(int(r[k]) for r in part)/1e6,3) for k in (3,4)))

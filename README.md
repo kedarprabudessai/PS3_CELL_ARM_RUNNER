@@ -14,6 +14,8 @@ An experimental Cell-to-ARM64 runtime for Android. The current demo, **Dusk**, t
 
 [Experiment 19](dusk/external/STARTUP.md) tests unencrypted SELF loading, startup diagnostics and guest page allocation on Android.
 
+[Experiment 20 · Relay](dusk/external/relay/README.md) resolves six guest imports, tests thread startup and compares cached ARM code with the interpreter.
+
 ## Start here
 
 Use Python 3 and FFmpeg on Linux to replay the archived checks. This does not connect to a device or run a host CPU benchmark.

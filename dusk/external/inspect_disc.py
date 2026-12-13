@@ -32,6 +32,7 @@ def pup(path,inventory=None):
             for kind,pos,length,_ in records:
                 if kind!=0x300:continue
                 names=[]
+                sce_flash=0
                 end=pos+length
                 while pos+512<=end:
                     f.seek(pos)
@@ -41,9 +42,11 @@ def pup(path,inventory=None):
                     require(sum(block[:148])+256+sum(block[156:])==checksum,'tar checksum')
                     size=int(block[124:136].strip(b' \0'),8)
                     names.append(block[:100].split(b'\0')[0])
+                    if names[-1].startswith(b'dev_flash') and size>=12 and pos+524<=end:
+                        sce_flash+=f.read(12)==struct.pack('>4sIHH',b'SCE\0',2,0,3)
                     pos+=512+((size+511)//512)*512
                     require(pos<=end,'tar size')
-                inventory.update(package_entries=len(names),
+                inventory.update(package_entries=len(names),sce_flash_packages=sce_flash,
                                  flash_packages=sum(x.startswith(b'dev_flash') for x in names))
         for kind,pos,length,_ in records:
             if kind==256 and length<=32:

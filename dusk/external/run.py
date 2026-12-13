@@ -16,7 +16,7 @@ try:
     shell('chmod 700 '+root+'/runner')
     push('build/tide.elf','guest')
     for name in sys.argv[2:]:
-        if name not in ['compare','stress']:raise ValueError(name)
+        if name not in ['compare','stress','bench']:raise ValueError(name)
         started=time.monotonic()
         with open('build/'+name+'.csv','w') as out,open('build/'+name+'-battery.csv','w') as log:
             with sp.Popen(adb+['shell',f'cd {root} && ./runner {name} < guest'],stdout=out) as process:

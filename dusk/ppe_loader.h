@@ -13,7 +13,7 @@ typedef struct {
 typedef struct {
     uint8_t *memory;
     size_t capacity;
-    uint64_t start, toc;
+    uint64_t start, toc, prx, prx_size;
     unsigned count;
     PpeSegment segments[PPE_MAX_LOADS];
 } PpeImage;
@@ -47,6 +47,11 @@ static int ppe_load_entry(PpeImage *out, uint8_t *memory, size_t capacity,
         const uint8_t *h = elf + table + 56*i;
         uint32_t type = be32(h);
         if (type==2 || type==3) return 0; // No dynamic linker.
+        if (type==0x60000002 && be64(h+32)) {
+            if(im.prx_size)return 0;
+            im.prx=be64(h+16);
+            im.prx_size=be64(h+32);
+        }
         if (type!=1) continue;
         PpeSegment seg = {be64(h+16),be64(h+8),be64(h+32),be64(h+40),be32(h+4)};
         uint64_t align = be64(h+48);

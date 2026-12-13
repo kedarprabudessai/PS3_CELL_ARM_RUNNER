@@ -13,10 +13,10 @@ static B mainmem[0xa0000],snapshot[sizeof mainmem];
 #endif
 static PpeImage image;
 static int checking,stage;
-#ifndef EXTERNAL
 static inline B *addr(L a,U n){MUST(a<=sizeof mainmem-n);return mainmem+a;}
 static inline L get64(B *p){return ((L)get(p)<<32)|get(p+4);}
 static inline void put64(B *p,L a){put(p,a>>32);put(p+4,a);}
+#ifndef EXTERNAL
 #include "../services.h"
 #include "tide_ppe.h"
 
