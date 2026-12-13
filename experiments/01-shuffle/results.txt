@@ -1,0 +1,4 @@
+x86-64 PASS: 4096 vectors per path
+basic 0.45 CPU ns/vector (dependent chain including mask loads), checksum 28bc19fa
+full 0.67 CPU ns/vector (dependent chain including mask loads), checksum fa
+AArch64 QEMU PASS: 4096 vectors per path

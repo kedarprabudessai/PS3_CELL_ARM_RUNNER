@@ -1,0 +1,9 @@
+ldr q0,[x3,#80]
+ldr q1,[x3,#144]
+ldr q2,[x3,#2032]
+and v6.16b,v2.16b,v4.16b
+tbl v7.16b,{v0.16b,v1.16b},v6.16b
+ushr v8.16b,v2.16b,#5
+tbl v9.16b,{v5.16b},v8.16b
+orr v7.16b,v7.16b,v9.16b
+str q7,[x3,#2032]

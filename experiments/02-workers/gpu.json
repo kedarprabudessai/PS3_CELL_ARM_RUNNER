@@ -1,0 +1,31 @@
+{
+  "name": "Adreno (TM) 509",
+  "api": 4198466,
+  "queues": [
+    {
+      "minImageTransferGranularity": {
+        "depth": 1,
+        "height": 1,
+        "width": 1
+      },
+      "queueCount": 3,
+      "queueFlags": 19,
+      "timestampValidBits": 48
+    }
+  ],
+  "limits": {
+    "maxComputeSharedMemorySize": 32768,
+    "maxComputeWorkGroupCount": [
+      65535,
+      65535,
+      65535
+    ],
+    "maxComputeWorkGroupInvocations": 512,
+    "maxComputeWorkGroupSize": [
+      1024,
+      1024,
+      64
+    ],
+    "timestampComputeAndGraphics": 1
+  }
+}

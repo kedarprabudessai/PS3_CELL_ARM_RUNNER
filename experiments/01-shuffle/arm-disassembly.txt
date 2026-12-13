@@ -1,0 +1,57 @@
+
+test-arm:     file format elf64-littleaarch64
+
+
+Disassembly of section .text:
+
+0000000000400080 <_start>:
+  400080:	d12003ff 	sub	sp, sp, #0x800
+  400084:	910003e3 	mov	x3, sp
+  400088:	100005c0 	adr	x0, 400140 <data>
+  40008c:	d2820001 	mov	x1, #0x1000                	// #4096
+  400090:	4f04e7e4 	movi	v4.16b, #0x9f
+  400094:	100004e2 	adr	x2, 400130 <constants>
+  400098:	3dc00045 	ldr	q5, [x2]
+
+000000000040009c <loop>:
+  40009c:	ad400400 	ldp	q0, q1, [x0]
+  4000a0:	ad410c02 	ldp	q2, q3, [x0, #32]
+  4000a4:	3d801460 	str	q0, [x3, #80]
+  4000a8:	3d802461 	str	q1, [x3, #144]
+  4000ac:	3d81fc62 	str	q2, [x3, #2032]
+  4000b0:	3dc01460 	ldr	q0, [x3, #80]
+  4000b4:	3dc02461 	ldr	q1, [x3, #144]
+  4000b8:	3dc1fc62 	ldr	q2, [x3, #2032]
+  4000bc:	4e241c46 	and	v6.16b, v2.16b, v4.16b
+  4000c0:	4e062007 	tbl	v7.16b, {v0.16b-v1.16b}, v6.16b
+  4000c4:	6f0b0448 	ushr	v8.16b, v2.16b, #5
+  4000c8:	4e0800a9 	tbl	v9.16b, {v5.16b}, v8.16b
+  4000cc:	4ea91ce7 	orr	v7.16b, v7.16b, v9.16b
+  4000d0:	3d81fc67 	str	q7, [x3, #2032]
+  4000d4:	3dc1fc67 	ldr	q7, [x3, #2032]
+  4000d8:	6e231ceb 	eor	v11.16b, v7.16b, v3.16b
+  4000dc:	ad420c02 	ldp	q2, q3, [x0, #64]
+  4000e0:	3d81fc62 	str	q2, [x3, #2032]
+  4000e4:	3dc01460 	ldr	q0, [x3, #80]
+  4000e8:	3dc02461 	ldr	q1, [x3, #144]
+  4000ec:	3dc1fc62 	ldr	q2, [x3, #2032]
+  4000f0:	4e022007 	tbl	v7.16b, {v0.16b-v1.16b}, v2.16b
+  4000f4:	3d801467 	str	q7, [x3, #80]
+  4000f8:	3dc0146a 	ldr	q10, [x3, #80]
+  4000fc:	6e231d4a 	eor	v10.16b, v10.16b, v3.16b
+  400100:	4eaa1d67 	orr	v7.16b, v11.16b, v10.16b
+  400104:	6e30a8e7 	umaxv	b7, v7.16b
+  400108:	0e013ce2 	umov	w2, v7.b[0]
+  40010c:	350000c2 	cbnz	w2, 400124 <failed>
+  400110:	91018000 	add	x0, x0, #0x60
+  400114:	f1000421 	subs	x1, x1, #0x1
+  400118:	54fffc21 	b.ne	40009c <loop>  // b.any
+  40011c:	d2800000 	mov	x0, #0x0                   	// #0
+  400120:	14000002 	b	400128 <done>
+
+0000000000400124 <failed>:
+  400124:	d2800020 	mov	x0, #0x1                   	// #1
+
+0000000000400128 <done>:
+  400128:	d2800ba8 	mov	x8, #0x5d                  	// #93
+  40012c:	d4000001 	svc	#0x0

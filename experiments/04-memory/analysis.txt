@@ -1,0 +1,54 @@
+1 640
+6144 Integer arm6 gpu arm6=4.346 gpu=4.345 arm1=6.657
+6144 Vertex arm1 arm1 arm6=0.938 gpu=2.610 arm1=0.243
+6144 Skinning arm1 arm1 arm6=0.725 gpu=2.627 arm1=0.290
+6144 Matrix arm1 arm1 arm6=0.804 gpu=2.658 arm1=0.252
+6144 Physics arm1 arm1 arm6=1.369 gpu=2.938 arm1=0.818
+6144 Collision arm1 arm1 arm6=0.945 gpu=2.751 arm1=0.289
+6144 Vertex+skin arm1 arm1 arm6=1.227 gpu=3.093 split=5.718 arm1=0.468
+6144 Physics+collision arm1 arm1 arm6=1.535 gpu=3.153 split=5.624 arm1=1.032
+98304 Integer arm6 arm6 arm6=28.435 gpu=44.533 arm1=93.392
+98304 Vertex arm6 arm1 arm6=5.311 gpu=12.323 arm1=2.549 async=5.285 serial=1.320
+98304 Skinning arm1 arm6 arm6=4.842 gpu=19.795 arm1=4.984
+98304 Matrix arm1 arm1 arm6=5.414 gpu=10.782 arm1=2.092
+98304 Physics arm1 arm1 arm6=12.139 gpu=14.446 arm1=8.182 async=11.643 serial=6.886
+98304 Collision arm1 arm1 arm6=5.144 gpu=10.393 arm1=2.263
+98304 Vertex+skin arm1 arm1 arm6=8.872 gpu=11.595 split=22.005 arm1=3.589
+98304 Physics+collision arm1 arm6 arm6=11.973 gpu=22.430 split=40.767 arm1=12.232
+hits,selected,one,six,best 12 76.55864299999999 141.215362 88.671613 66.597499
+2 816
+6144 Integer arm6 arm6 arm6=3.860 gpu=4.360 gpu6copy=4.098 arm1=6.939
+6144 Vertex arm1 arm1 arm6=1.025 gpu=2.729 gpu6copy=2.731 arm1=0.402
+6144 Skinning arm1 arm1 arm6=1.055 gpu=2.836 gpu6copy=2.867 arm1=0.405
+6144 Matrix arm1 arm1 arm6=1.199 gpu=2.906 gpu6copy=2.911 arm1=0.322
+6144 Physics arm1 arm1 arm6=1.573 gpu=2.617 gpu6copy=2.442 arm1=0.728
+6144 Collision arm1 arm1 arm6=0.695 gpu=1.616 gpu6copy=1.718 arm1=0.221
+6144 Vertex+skin arm1 arm1 arm6=0.655 gpu=2.123 split=3.748 gpu6copy=2.032 arm1=0.352
+6144 Physics+collision arm1 arm1 arm6=1.144 gpu=2.570 split=4.739 gpu6copy=2.398 arm1=0.833
+98304 Integer gpu6copy arm6 arm6=32.620 gpu=49.852 gpu6copy=30.958 arm1=83.461
+98304 Vertex arm1 arm6 arm6=4.418 gpu=19.641 gpu6copy=10.777 arm1=4.383 async=3.769 serial=3.246
+98304 Skinning arm6 arm6 arm6=4.664 gpu=20.813 gpu6copy=9.791 arm1=6.197
+98304 Matrix arm6 arm6 arm6=4.608 gpu=22.688 gpu6copy=10.515 arm1=5.059
+98304 Physics arm6 arm6 arm6=6.097 gpu=22.903 gpu6copy=10.608 arm1=11.383 async=11.236 serial=7.335
+98304 Collision arm6 arm6 arm6=4.642 gpu=21.214 gpu6copy=9.810 arm1=5.508
+98304 Vertex+skin arm6 arm6 arm6=5.868 gpu=22.018 split=43.048 gpu6copy=13.266 arm1=7.061
+98304 Physics+collision arm6 arm6 arm6=7.518 gpu=21.492 split=41.943 gpu6copy=11.829 arm1=13.032
+hits,selected,one,six,best 14 76.544267 150.946511 80.013539 76.027132
+3 816
+6144 Integer gpu6copy arm6 arm6=4.058 gpu=3.820 gpu6copy=3.644 arm1=6.818
+6144 Vertex arm1 arm1 arm6=1.197 gpu=2.775 gpu6copy=2.795 arm1=0.343
+6144 Skinning arm1 arm1 arm6=1.257 gpu=2.801 gpu6copy=3.020 arm1=0.412
+6144 Matrix arm1 arm1 arm6=0.713 gpu=2.512 gpu6copy=2.690 arm1=0.326
+6144 Physics arm1 arm1 arm6=1.006 gpu=2.566 gpu6copy=2.288 arm1=0.713
+6144 Collision arm1 arm1 arm6=0.920 gpu=2.432 gpu6copy=2.455 arm1=0.349
+6144 Vertex+skin arm1 arm1 arm6=0.899 gpu=2.584 split=4.865 gpu6copy=2.498 arm1=0.435
+6144 Physics+collision arm1 arm1 arm6=1.085 gpu=2.587 split=4.741 gpu6copy=2.553 arm1=0.822
+98304 Integer gpu6copy arm6 arm6=28.372 gpu=50.057 gpu6copy=31.501 arm1=96.940
+98304 Vertex arm6 arm6 arm6=4.165 gpu=22.412 gpu6copy=9.292 arm1=5.382 async=4.217 serial=2.912
+98304 Skinning arm6 arm6 arm6=4.662 gpu=21.803 gpu6copy=10.043 arm1=5.774
+98304 Matrix arm6 arm6 arm6=5.341 gpu=27.741 gpu6copy=12.289 arm1=5.156
+98304 Physics arm6 arm6 arm6=7.200 gpu=24.043 gpu6copy=11.408 arm1=12.920 async=11.749 serial=7.295
+98304 Collision arm6 arm6 arm6=4.602 gpu=20.592 gpu6copy=9.561 arm1=5.669
+98304 Vertex+skin arm1 arm6 arm6=5.206 gpu=21.718 split=42.647 gpu6copy=13.914 arm1=6.751
+98304 Physics+collision arm6 arm6 arm6=6.633 gpu=22.189 split=44.376 gpu6copy=12.440 arm1=12.697
+hits,selected,one,six,best 13 78.516249 164.05124800000002 76.22270699999999 72.125312

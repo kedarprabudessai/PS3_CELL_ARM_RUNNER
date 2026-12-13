@@ -1,0 +1,7 @@
+Both versions match on 250 metadata records and 75 output blocks.
+140 cycles 8400 six-way exchanges 30.030015458 s
+transform first 10 / overall / last 10 medians (ms) 2.629 2.69 2.657
+mix first 10 / overall / last 10 medians (ms) 3.327 3.379 3.433
+logic first 10 / overall / last 10 medians (ms) 3.452 3.496 3.517
+branch first 10 / overall / last 10 medians (ms) 4.015 4.109 4.138
+compare first 10 / overall / last 10 medians (ms) 3.892 3.893 3.893

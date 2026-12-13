@@ -1,0 +1,7 @@
+*.bin binary
+*.elf binary
+*.xz binary
+*.spv binary
+*.csv -text
+*.png binary
+*.mp4 binary

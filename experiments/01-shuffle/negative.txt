@@ -1,0 +1,2 @@
+Both rejected corrupt reference at offset 48
+Both rejected corrupt reference at offset 80

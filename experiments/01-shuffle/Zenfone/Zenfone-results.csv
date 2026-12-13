@@ -1,0 +1,6 @@
+device,android,round,vectors_per_path,both_paths,iterations_per_timed_loop,bounded_ns_per_vector,general_ns_per_vector
+ASUS_X00TD,9,1,4096,PASS,16777216,1.99,8.16
+ASUS_X00TD,9,2,4096,PASS,16777216,2.24,7.76
+ASUS_X00TD,9,3,4096,PASS,16777216,2.12,7.77
+ASUS_X00TD,9,4,4096,PASS,16777216,2.12,7.84
+ASUS_X00TD,9,5,4096,PASS,16777216,1.98,8.11

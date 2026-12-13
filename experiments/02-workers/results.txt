@@ -1,0 +1,23 @@
+Workers 1
+add 3 2.013 ns per vector
+mul 3 2.725 ns per vector
+fmla 3 2.152 ns per vector
+bank2K 3 1.893 ns per vector
+store256K 3 2.972 ns per vector
+0 312.53 [4]
+Aggregate M vectors/s 312.53 speedup 1.0
+Workers 6
+add 18 1.679 ns per vector
+mul 18 2.861 ns per vector
+fmla 18 2.49 ns per vector
+bank2K 18 3.651 ns per vector
+store256K 18 4.023 ns per vector
+0 146.44 [4]
+1 159.87 [6]
+2 148.31 [5]
+3 143.19 [0, 1, 5]
+4 143.06 [0, 1, 2, 3, 4]
+5 150.63 [7]
+Aggregate M vectors/s 889.9 speedup 2.85
+First/last ten samples per worker 901.27 873.05 -3.13 %
+Overlap (s) 30.168820666

@@ -1,0 +1,36 @@
+# Cell ARM Lab
+
+An experimental Cell-to-ARM64 runtime for Android. The current demo, **Dusk**, translates a big-endian PowerPC64 program and six SPU jobs ahead of time. A small RSX command decoder sends triangles to Vulkan on a Zenfone Max Pro M1 (Snapdragon 636, Adreno 509).
+
+[![Dusk rendered on the Zenfone](media/Dusk.png)](media/Dusk-Zenfone.mp4)
+
+[Watch the 120-frame capture](media/Dusk-Zenfone.mp4) · [Architecture and reproduction](dusk/README.md) · [Next milestones](ROADMAP.md)
+
+## Start here
+
+Use Python 3 and FFmpeg on Linux to replay the archived checks. This does not connect to a device or run a host CPU benchmark.
+
+```sh
+python3 tools/verify.py
+```
+
+The [integrated demo](dusk/) is the starting point for new emulator development. The numbered directories under [experiments](experiments/) preserve the earlier prototypes, including historical x86 measurements. Active work targets ARM64.
+
+| Stage | Working code |
+|---|---|
+| [1](experiments/01-shuffle/) | Byte shuffle translation and NEON checks |
+| [2](experiments/02-workers/) | Six-worker vector and memory tests |
+| [3](experiments/03-compute/) and [4](experiments/04-memory/) | Vulkan compute, scheduling and transfer comparisons |
+| [5](experiments/05-runtime/) | SPU ELF loader, interpreter and modeled DMA |
+| [6](experiments/06-recompiler/) | Block translation and six communicating instances |
+| [7–12](dusk/) | PowerPC translation, six SPUs, command decoding, rendering and timings |
+
+## What the measurements mean
+
+In the [sustained 720p test](dusk/heavy-summary.csv), two, three and six active CPU workers each finished 683 of 684 offscreen frames within 33.33 ms. This measures a single original scene with synthetic arithmetic. The runtime uses private system calls, simulated transfers and fixed shaders. Commercial software compatibility and minimum hardware remain unknown.
+
+No game images, firmware, keys or third-party game assets are included. Use only trusted test executables. Keep hardware runs in a separate working copy because the original scripts overwrite their local traces.
+
+## Continue development
+
+Branch from main for each change, keep the baseline traces intact, and add a small regression fixture alongside any new translated operation. Record the device, toolchain, workload and validation method for new measurements. Link the results from this page when the change lands.
