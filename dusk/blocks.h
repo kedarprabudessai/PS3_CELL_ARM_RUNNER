@@ -16,9 +16,32 @@ V v6=r[6];
 V v7=r[7];
 V v8=r[8];
 V v9=r[9];
+int io; switch(pc){
+case 512:goto p512;
+case 544:goto p544;
+case 548:goto p548;
+case 552:goto p552;
+case 556:goto p556;
+case 560:goto p560;
+case 564:goto p564;
+case 568:goto p568;
+case 572:goto p572;
+case 576:goto p576;
+case 664:goto p664;
+case 668:goto p668;
+case 672:goto p672;
+case 676:goto p676;
+case 680:goto p680;
+case 684:goto p684;
+case 688:goto p688;
+case 692:goto p692;
+case 696:goto p696;
+default:return -4;}
 p512:;
-steps+=19; if(steps>2000000)return -1;
-v2=receive(s,29);
+steps+=1; if(steps>2000000)return -1;
+io=read_channel(s,29,&v2);if(io!=IO_DONE){pc=512;steps--;goto suspended;}
+p516:;
+steps+=7; if(steps>2000000)return -1;
 v3=splat(4096);
 v4=splat(0);
 v5=splat(16384);
@@ -26,15 +49,35 @@ v6=splat(3);
 v7=splat(8);
 v8=splat(2);
 v9=splat(64);
-MUST(wr(s,16,v3[0]));
-MUST(wr(s,17,v4[0]));
-MUST(wr(s,18,v4[0]));
-MUST(wr(s,19,v5[0]));
-MUST(wr(s,20,v6[0]));
-MUST(wr(s,21,v9[0]));
-MUST(wr(s,22,v7[0]));
-MUST(wr(s,23,v8[0]));
-v10=receive(s,24);
+p544:;
+steps+=1; if(steps>2000000)return -1;
+io=write_channel(s,16,v3[0]);if(io!=IO_DONE){pc=544;steps--;goto suspended;}
+p548:;
+steps+=1; if(steps>2000000)return -1;
+io=write_channel(s,17,v4[0]);if(io!=IO_DONE){pc=548;steps--;goto suspended;}
+p552:;
+steps+=1; if(steps>2000000)return -1;
+io=write_channel(s,18,v4[0]);if(io!=IO_DONE){pc=552;steps--;goto suspended;}
+p556:;
+steps+=1; if(steps>2000000)return -1;
+io=write_channel(s,19,v5[0]);if(io!=IO_DONE){pc=556;steps--;goto suspended;}
+p560:;
+steps+=1; if(steps>2000000)return -1;
+io=write_channel(s,20,v6[0]);if(io!=IO_DONE){pc=560;steps--;goto suspended;}
+p564:;
+steps+=1; if(steps>2000000)return -1;
+io=write_channel(s,21,v9[0]);if(io!=IO_DONE){pc=564;steps--;goto suspended;}
+p568:;
+steps+=1; if(steps>2000000)return -1;
+io=write_channel(s,22,v7[0]);if(io!=IO_DONE){pc=568;steps--;goto suspended;}
+p572:;
+steps+=1; if(steps>2000000)return -1;
+io=write_channel(s,23,v8[0]);if(io!=IO_DONE){pc=572;steps--;goto suspended;}
+p576:;
+steps+=1; if(steps>2000000)return -1;
+io=read_channel(s,24,&v10);if(io!=IO_DONE){pc=576;steps--;goto suspended;}
+p580:;
+steps+=2; if(steps>2000000)return -1;
 v11=(V)(v10==v7);
 if(!v11[0])goto p704;
 p588:;
@@ -62,19 +105,39 @@ v3=v3+splat(32);
 v12=v12+splat(-1);
 if(v12[0])goto p604;
 p652:;
-steps+=13; if(steps>2000000)return -1;
+steps+=3; if(steps>2000000)return -1;
 transfer(s,&v22,v3[0]+(0),1);
 v3=splat(4096);
 v9=splat(32);
-MUST(wr(s,16,v3[0]));
-MUST(wr(s,17,v4[0]));
-MUST(wr(s,18,v5[0]));
-MUST(wr(s,19,v5[0]));
-MUST(wr(s,20,v6[0]));
-MUST(wr(s,21,v9[0]));
-MUST(wr(s,23,v8[0]));
-v10=receive(s,24);
-MUST(wr(s,28,v10[0]));
+p664:;
+steps+=1; if(steps>2000000)return -1;
+io=write_channel(s,16,v3[0]);if(io!=IO_DONE){pc=664;steps--;goto suspended;}
+p668:;
+steps+=1; if(steps>2000000)return -1;
+io=write_channel(s,17,v4[0]);if(io!=IO_DONE){pc=668;steps--;goto suspended;}
+p672:;
+steps+=1; if(steps>2000000)return -1;
+io=write_channel(s,18,v5[0]);if(io!=IO_DONE){pc=672;steps--;goto suspended;}
+p676:;
+steps+=1; if(steps>2000000)return -1;
+io=write_channel(s,19,v5[0]);if(io!=IO_DONE){pc=676;steps--;goto suspended;}
+p680:;
+steps+=1; if(steps>2000000)return -1;
+io=write_channel(s,20,v6[0]);if(io!=IO_DONE){pc=680;steps--;goto suspended;}
+p684:;
+steps+=1; if(steps>2000000)return -1;
+io=write_channel(s,21,v9[0]);if(io!=IO_DONE){pc=684;steps--;goto suspended;}
+p688:;
+steps+=1; if(steps>2000000)return -1;
+io=write_channel(s,23,v8[0]);if(io!=IO_DONE){pc=688;steps--;goto suspended;}
+p692:;
+steps+=1; if(steps>2000000)return -1;
+io=read_channel(s,24,&v10);if(io!=IO_DONE){pc=692;steps--;goto suspended;}
+p696:;
+steps+=1; if(steps>2000000)return -1;
+io=write_channel(s,28,v10[0]);if(io!=IO_DONE){pc=696;steps--;goto suspended;}
+p700:;
+steps+=1; if(steps>2000000)return -1;
 r[10]=v10;
 r[11]=v11;
 r[12]=v12;
@@ -111,6 +174,24 @@ r[7]=v7;
 r[8]=v8;
 r[9]=v9;
 pc=708;return 1;
+suspended:;
+r[10]=v10;
+r[11]=v11;
+r[12]=v12;
+r[14]=v14;
+r[15]=v15;
+r[2]=v2;
+r[20]=v20;
+r[21]=v21;
+r[22]=v22;
+r[3]=v3;
+r[4]=v4;
+r[5]=v5;
+r[6]=v6;
+r[7]=v7;
+r[8]=v8;
+r[9]=v9;
+return io;
 }
 static struct {B *data;L size;int (*fn)(State*);} guests[]={
 {data_layer,sizeof data_layer,compiled_layer},

@@ -22,10 +22,16 @@ asm(".global _start\n_start: b run");
 #endif
 static L now(void){L t[2];MUST(!clock(t));return t[0]*1000000000+t[1];}
 static void emit(B *p,L n){while(n){long k=send(p,n);MUST(k>0);p+=k;n-=k;}}
+typedef struct {U local,external,size,tag,command;} Dma;
 typedef struct {
+    Dma queue[16];
+    U depth,input[4],used,output,full,status,has_status;
+} Channels;
+typedef struct {
+Channels io;
 B ls[262144],ram[32768];
 V r[128];
-U pc,entry,steps,mbox,inbox,ch[32],pending,ready,reads,writes;
+U pc,entry,steps,ch[32],reads,writes;
 } State;
 static State states[6],gold;
 #define ls (s->ls)
@@ -34,11 +40,7 @@ static State states[6],gold;
 #define pc (s->pc)
 #define entry (s->entry)
 #define steps (s->steps)
-#define mbox (s->mbox)
-#define inbox (s->inbox)
 #define ch (s->ch)
-#define pending (s->pending)
-#define ready (s->ready)
 #define reads (s->reads)
 #define writes (s->writes)
 static U get(B *p){U v;__builtin_memcpy(&v,p,4);return __builtin_bswap32(v);}
@@ -57,27 +59,7 @@ static int load(State *s,B *p,L n){
  if((get(h+24)&1)&&entry>=addr&&entry+4<=addr+len)valid=1;}
  return valid;
 }
-static void reset(State *s,U count){
- pc=entry;steps=mbox=pending=ready=reads=writes=0;inbox=count;
- for(U i=0;i<128;i++)r[i]=(V){0};
- for(U i=0;i<32;i++)ch[i]=0;
-}
-static int wr(State *s,U a,U v){
- if(a==28){mbox=v;return 1;}
- if(a<16||a>23)return 0;
- if(a>=16&&a<=20&&pending)return 0;
- ch[a]=v;
- if(a==21){
- if(pending||(v!=32&&v!=64)||ch[17]||ch[20]>31||!ch[19]||ch[19]>16384||
- ((ch[16]|ch[18]|ch[19])&15)||ch[16]>sizeof ls-ch[19]||ch[18]>sizeof ram-ch[19])return 0;
- pending=v;}
- if(a==23){
- if(v!=2||!pending||ch[22]!=(1u<<ch[20]))return 0;
- B *l=ls+ch[16],*m=ram+ch[18];
- for(U i=0;i<ch[19];i++)if(pending==64)l[i]=m[i];else m[i]=l[i];
- if(pending==64)reads++;else writes++;pending=0;ready=ch[22];}
- return 1;
-}
+#include "channels.h"
 static V splat(U x){return (V){x,x,x,x};}
 static int execute(State *s){
  while(steps<2000000){
@@ -85,11 +67,10 @@ static int execute(State *s){
  U s16=(short)(w>>7),s10=((w>>14&1023)^512)-512;
  steps++;pc=(pc+4)&0x3fffc;
  if(w<16384)return w;
- if(op==0x0d){
- U val;if(a==29&&inbox){val=inbox;inbox=0;}
- else if(a==24&&ready){val=ready;ready=0;}else return -2;
- r[t]=(V){val,0,0,0};}
- else if(op==0x10d){if(!wr(s,a,r[t][0]))return -3;}
+ if(op==0x0d || op==0x10d){
+    int io=op==0x0d?read_channel(s,a,&r[t]):write_channel(s,a,r[t][0]);
+    if(io!=IO_DONE){pc=old;steps--;return io;}
+ }
  else if(op==0x0c0)r[t]=r[a]+r[b];
  else if(op==0x241)r[t]=r[a]^r[b];
  else if(op==0x041)r[t]=r[a]|r[b];
@@ -123,14 +104,13 @@ static int execute(State *s){
  else return -4;
  }return -1;
 }
-static inline V receive(State *s,U channel){
- U v;if(channel==29){v=inbox;inbox=0;}else{MUST(channel==24);v=ready;ready=0;}
- MUST(v);return (V){v,0,0,0};}
 static inline void transfer(State *s,V *reg,U address,int store){
  B *p=ls+(address&0x3fff0);
  for(U j=0;j<4;j++)if(store)put(p+j*4,(*reg)[j]);else (*reg)[j]=get(p+j*4);
 }
-#ifdef SPU_STANDALONE
+#ifdef CHANNEL_TEST
+#include "mail.h"
+#elif defined(SPU_STANDALONE)
 #include "vector.h"
 #else
 #include "blocks.h"

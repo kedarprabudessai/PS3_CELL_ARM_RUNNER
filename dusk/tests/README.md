@@ -36,3 +36,7 @@ python3 tests/test_decode.py
 The two GNU-assembled fixtures use the same 256 deterministic inputs, including signed extrema and alternating zero and nonzero low bytes. The PPE fixture checks big-endian subword accesses up through the last byte of RAM. It compares output memory between interpreter and translated execution. The SPU fixture begins after its main code, branches backward and accesses the last local-store quadword using a negative displacement. It compares the complete machine state. The independent Python reference checks 96 PPE bytes and 112 SPU bytes per case. The archive stores one copy per case after on-device comparison. All 512 cases passed on the Zenfone and in the AArch64 preflight. This checks the supplied equations without claiming full Cell compatibility.
 
 To regenerate both ELF fixtures with GNU binutils, set AS_SPU and LD_SPU to the SPU assembler and linker and run sh tests/assemble.sh. Use a scratch checkout when regenerating.
+
+## Experiment 15 • Guest services
+
+The device script also runs the [DMA and channel tests](../SERVICES.md). To run them separately under ARM emulation after building, use `qemu-aarch64 build/channel-test`.

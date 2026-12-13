@@ -8,3 +8,5 @@ python3 tests/reference.py
 python3 ppe.py tests/scalar.elf build/scalar.h
 python3 translate.py tests/vector.elf build/vector.h
 aarch64-linux-gnu-gcc-13 -O2 -I. -Ibuild -ffreestanding -nostdlib -static -no-pie -fno-stack-protector tests/diff.c -o build/diff-test
+python3 translate.py tests/mail.elf build/mail.h
+aarch64-linux-gnu-gcc-13 -O2 -I. -Ibuild -ffreestanding -nostdlib -static -no-pie -fno-stack-protector tests/channels.c -o build/channel-test

@@ -17,8 +17,12 @@ def decode(pc,w):
   if op&~3==0x190:return f'goto p{addr};',[addr]
   cond='!' if op&~3==0x100 else ''
   return f'if({cond}{T}[0])goto p{addr};',[addr,pc+4]
- if op==13:return f'{T}=receive(s,{a});',None
- if op==269:return f'MUST(wr(s,{a},{T}[0]));',None
+ if op==13:
+  if a not in (24,29):raise ValueError('unsupported read channel')
+  return f'read_channel(s,{a},&{T})',[pc+4]
+ if op==269:
+  if a not in (*range(16,24),28):raise ValueError('unsupported write channel')
+  return f'write_channel(s,{a},{T}[0])',[pc+4]
  if op&~7 in [0x120,0x1a0]:
   return f'transfer(s,&r[{t}],{A}[0]+({d*16}),{int((op&~7)==0x120)});',None
  k=b&31
@@ -53,7 +57,13 @@ for name in names:
  emit('static __attribute__((noinline)) int compiled_'+name+'(State *s){')
  regs=sorted(set(re.findall(r'r\[(\d+)\]', ' '.join(ir.values()))))
  for idx in regs:emit(f'V v{idx}=r[{idx}];')
- if entry!=min(ir):emit(f'goto p{entry};')
+ channels={p for p,line in ir.items() if line.startswith(('read_channel','write_channel'))}
+ leaders.update(channels)
+ if channels:
+  emit('int io; switch(pc){')
+  for p in sorted(channels|{entry}):emit(f'case {p}:goto p{p};')
+  emit('default:return -4;}')
+ elif entry!=min(ir):emit(f'goto p{entry};')
  for p in sorted(ir):
   if p in leaders:
    emit(f'p{p}:;')
@@ -61,9 +71,16 @@ for name in names:
    while p+count*4 in ir and p+count*4 not in leaders:count+=1
    emit(f'steps+={count}; if(steps>2000000)return -1;')
   line=re.sub(r'r\[(\d+)\]',r'v\1',ir[p])
+  if p in channels:
+   emit(f'io={line};if(io!=IO_DONE){{pc={p};steps--;goto suspended;}}')
+   continue
   if line.startswith('pc='):
    for idx in regs:emit(f'r[{idx}]=v{idx};')
   emit(line)
+ if channels:
+  emit('suspended:;')
+  for idx in regs:emit(f'r[{idx}]=v{idx};')
+  emit('return io;')
  emit('}')
  print(name,len(ir),'reachable instructions',len(leaders),'blocks')
 emit('static struct {B *data;L size;int (*fn)(State*);} guests[]={')

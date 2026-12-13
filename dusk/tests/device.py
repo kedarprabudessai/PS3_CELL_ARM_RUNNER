@@ -25,3 +25,7 @@ print(result.decode().strip())
 data=run('diff-test')
 check(data)
 Path('build/device.bin').write_bytes(data)
+result=run('channel-test')
+if not result.startswith(b'PASS:'):
+    raise RuntimeError('Missing channel test result')
+print(result.decode().strip())

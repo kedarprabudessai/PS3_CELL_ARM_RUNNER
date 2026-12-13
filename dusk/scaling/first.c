@@ -98,7 +98,8 @@ static void process(State *s,U id,int interpreted){
  memcpy(ram,mainmem+65536+id*16384,16384);
  reset(s,rounds);
  int code=interpreted?execute(s):guests[0].fn(s);
- MUST(code==8192&&reads==1&&writes==1&&mbox==8);
+ U word;
+ MUST(code==8192&&reads==1&&writes==1&&take_output(s,&word)&&word==8&&!s->io.depth);
  if(!interpreted)memcpy(mainmem+0x30000+id*16384,ram+16384,16384);
 }
 static void *thread(void *arg){
@@ -106,15 +107,16 @@ static void *thread(void *arg){
  for(;;){pthread_barrier_wait(barrier);if(!rounds)return 0;
  process(states+id,id,0);pthread_barrier_wait(barrier);}
 }
-static void service(L op){
- if(op==1){
+#include "services.h"
+static void run_layers(void){
  times[0]=now();
  if(serial)for(U i=0;i<6;i++)process(states+i,i,0);
  else {pthread_barrier_wait(barrier);pthread_barrier_wait(barrier);}
  times[1]=now();
  if(verify)for(U i=0;i<6;i++){process(&gold,i,1);MUST(!memcmp(&gold,states+i,sizeof gold));}
- }else{
- MUST(op==2);times[2]=now();
+}
+static void submit_fifo(void){
+ times[2]=now();
  B *p=mainmem+0x50000;U color=0,num=0;V col={0};U begun=0;
  for(U cmd=0;cmd<2*NV+4;cmd++){
  U w=get(p);p+=4;U method=w&0x3ffff,len=w>>18;MUST(len==1||len==4);
@@ -129,7 +131,7 @@ static void service(L op){
  p+=len*4;
  }
  MUST(!begun&&num==NV);times[3]=now();render(color,num);
- }}
+}
 #include "ppe.h"
 static void frame(U phase,U rep,U group){
  L a=now();ppe(phase);L stop=now();
