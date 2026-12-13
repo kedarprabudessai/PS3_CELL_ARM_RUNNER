@@ -20,7 +20,7 @@ def sfo(data):
             result[name]=data[values+start:values+start+length].rstrip(b'\0').decode()
     return result
 
-def pup(path):
+def pup(path,inventory=None):
     with path.open('rb') as f:
         magic,version,build,count,header,size=struct.unpack('>8s5Q',f.read(48))
         require(magic==b'SCEUF\0\0\0' and header+size==path.stat().st_size and
@@ -28,6 +28,23 @@ def pup(path):
         records=[struct.unpack('>4Q',f.read(32)) for i in range(count)]
         for kind,pos,length,_ in records:
             require(header<=pos and pos+length<=header+size,'bad PUP record')
+        if inventory is not None:
+            for kind,pos,length,_ in records:
+                if kind!=0x300:continue
+                names=[]
+                end=pos+length
+                while pos+512<=end:
+                    f.seek(pos)
+                    block=f.read(512)
+                    if not any(block):break
+                    checksum=int(block[148:156].strip(b' \0'),8)
+                    require(sum(block[:148])+256+sum(block[156:])==checksum,'tar checksum')
+                    size=int(block[124:136].strip(b' \0'),8)
+                    names.append(block[:100].split(b'\0')[0])
+                    pos+=512+((size+511)//512)*512
+                    require(pos<=end,'tar size')
+                inventory.update(package_entries=len(names),
+                                 flash_packages=sum(x.startswith(b'dev_flash') for x in names))
         for kind,pos,length,_ in records:
             if kind==256 and length<=32:
                 f.seek(pos)
@@ -120,5 +137,5 @@ if __name__=='__main__':
     parser.add_argument('--deep',action='store_true')
     args=parser.parse_args()
     result=inspect(args.disc,args.deep)
-    if args.pup:result['update_version']=pup(args.pup)
+    if args.pup:result['update_version']=pup(args.pup,result)
     print(json.dumps(result,indent=2))

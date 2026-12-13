@@ -14,6 +14,7 @@ static L hash(const void *data,U size){
 void run(L argc,char *arg){
     int descriptor=argc==2&&arg[0]=='d';
     if(!read_guest(descriptor)){printf("invalid or unsupported ELF\n");fflush(0);_exit(2);}
+    if(argc==2&&arg[0]=='i'){printf("Mapped, inspection only\n");fflush(0);_exit(0);}
     if(argc==1||descriptor){int ok=probe();fflush(0);_exit(!ok);}
     int stress=arg[0]=='s';
     init(0);setup();

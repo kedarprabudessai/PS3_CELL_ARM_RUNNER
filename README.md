@@ -12,6 +12,8 @@ An experimental Cell-to-ARM64 runtime for Android. The current demo, **Dusk**, t
 
 [Experiment 18](dusk/external/README.md) loads external PowerPC test executables on ARM64 and adds local disc metadata checks.
 
+[Experiment 19](dusk/external/STARTUP.md) tests unencrypted SELF loading, startup diagnostics and guest page allocation on Android.
+
 ## Start here
 
 Use Python 3 and FFmpeg on Linux to replay the archived checks. This does not connect to a device or run a host CPU benchmark.

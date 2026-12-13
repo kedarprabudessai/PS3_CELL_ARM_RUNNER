@@ -11,9 +11,18 @@ static int ppe_run(const PpeImage *im, uint64_t arg, void (*svc)(uint64_t),
     uint64_t lr=~(uint64_t)0;
     g[2]=im->toc;
     g[3]=arg;
+    uint64_t low=0,high=0;
     for (unsigned step=0;step<100000;step++) {
         if (fault) *fault=ip;
-        if (!ppe_can_fetch(im,ip)) return 0;
+        if (ip<low || ip>=high || ip%4) {
+            if (!ppe_can_fetch(im,ip)) return 0;
+            for (unsigned i=0;i<im->count;i++) {
+                const PpeSegment *s=im->segments+i;
+                if (ip>=s->address && ip-s->address<s->file_size) {
+                    low=s->address;high=low+s->file_size-3;break;
+                }
+            }
+        }
         uint32_t w=be32(im->memory+ip);
         unsigned op=w>>26, t=w>>21&31, a=w>>16&31, b=w>>11&31;
         int d=(int16_t)w;

@@ -21,9 +21,10 @@ for mode in cli app; do
    mv combined.o "$mode.o"
  fi
  extralib=""; if [ "${TIDE:-}" = 1 ]; then extralib=libaaudio; fi
+ if [ "${EXTERNAL:-}" = 1 ]; then extralib="$extralib libz"; fi
  for lib in $extralib libc libEGL libGLESv3 libandroid liblog libm; do
  $T-nm -u $mode.o | awk -v lib="$lib" '$1=="U" {
- name=$2~/^AAudio/?"libaaudio":$2~/^egl/?"libEGL":$2~/^gl/?"libGLESv3":$2~/^A/?"libandroid":$2~/^__android/?"liblog":$2~/^(sin|cos)/?"libm":"libc"
+ name=$2=="uncompress"?"libz":$2~/^AAudio/?"libaaudio":$2~/^egl/?"libEGL":$2~/^gl/?"libGLESv3":$2~/^A/?"libandroid":$2~/^__android/?"liblog":$2~/^(sin|cos)/?"libm":"libc"
  if(name==lib)print ".global "$2"\n.type "$2",%function\n"$2": ret"}' > "$lib.s"
  $T-as "$lib.s" -o "$lib.o"
  $T-ld -shared -soname "$lib.so" "$lib.o" -o "$lib.so"
