@@ -16,3 +16,5 @@ sed 's/lis 4,1/mr 4,2/' hello.s > build/opd.s
 printf '\n.balign 8\n.global descriptor\ndescriptor: .long _start,0x10000\n' >> build/opd.s
 powerpc64-linux-gnu-as -mbig -mppc64 -o build/opd.o build/opd.s
 powerpc64-linux-gnu-ld -m elf64ppc -T ../ppe.ld -e descriptor -o build/opd.elf build/opd.o
+powerpc64-linux-gnu-as -mbig -mppc64 -o build/memory.o memory.s
+powerpc64-linux-gnu-ld -m elf64ppc -T ../ppe.ld -o build/memory.elf build/memory.o

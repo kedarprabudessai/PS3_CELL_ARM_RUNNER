@@ -33,8 +33,10 @@ static int lab(L *regs){
     else return -1;
     return 0;
 }
+#include "memory_service.h"
 static int os(L *g){
     switch(g[11]){
+    case 348:case 349:case 352:return memory_call(g);
     case 1:g[3]=0x1000100;break; // synthetic process ID
     case 147:g[3]=80000000;break;
     case 403:{
@@ -47,6 +49,7 @@ static int os(L *g){
     }
     return 0;
 }
+#include "self_loader.h"
 int read_guest(int descriptor){
     L n=0;
     while(n<sizeof file){
@@ -55,12 +58,15 @@ int read_guest(int descriptor){
         if(!got)break;
         n+=got;
     }
-    return n<sizeof file&&ppe_load_entry(&image,mainmem,sizeof mainmem,file,n,descriptor);
+    if(n>=sizeof file)return 0;
+    if(n>=4&&be32(file)==0x53434500)return load_self(n,descriptor);
+    return ppe_load_entry(&image,mainmem,sizeof mainmem,file,n,descriptor);
 }
 int probe(void){
+    heap_init();
     L fault=0;
     int ok=ppe_run(&image,0,0,os,&fault);
-    if(!ok)printf("stopped at pc=%lx\n",fault);
+    if(!ok)printf("stopped at pc=%lx word=%08x\n",fault,ppe_can_fetch(&image,fault)?get(mainmem+fault):0);
     return ok;
 }
 void boot_guest(void){

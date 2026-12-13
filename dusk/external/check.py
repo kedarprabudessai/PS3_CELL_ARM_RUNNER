@@ -13,7 +13,9 @@ with lzma.open('../tide/zenfone.xz') as f:
             gold.append((digest(f.read(181464)),digest(f.read(960*540*4)) if phase%30==0 else 0))
         f.read(9600)
 folder=Path(sys.argv[1] if len(sys.argv)>1 else 'results')
-for kind,count in [('compare',4),('stress',20)]:
+runs=[('compare',4),('stress',20)]
+if (folder/'startup.csv').exists():runs.append(('startup',4))
+for kind,count in runs:
     with (folder/(kind+'.csv')).open() as f: rows=list(csv.reader(f))
     if len(rows)!=count*240: raise ValueError('frame count')
     samples={i:[] for i in [1,2,3,6]}
