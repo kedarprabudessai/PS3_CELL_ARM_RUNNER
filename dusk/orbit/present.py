@@ -1,0 +1,55 @@
+"""Temporarily install the lab APK on a dedicated unlocked device."""
+import re
+import subprocess as sp
+import sys
+import time
+
+package = 'org.cellarmlab.orbit'
+def adb(*args):
+    return sp.check_output(['adb','-s',sys.argv[1],*args],text=True,timeout=45).strip()
+
+def ready():
+    policy = adb('shell','dumpsys','window','policy')
+    return 'mScreenOnFully=true' in policy and 'showing=false' in policy
+
+def focused():
+    return any(package in line and 'mCurrentFocus=' in line
+               for line in adb('shell','dumpsys','window','windows').splitlines())
+
+if package in adb('shell','pm','list','packages','-u',package):
+    sys.exit('Package already present, refusing to overwrite')
+display_only = '--display-only' in sys.argv
+if not display_only and not ready():
+    sys.exit('Unlock the phone before testing')
+if 'Success' not in adb('install','build/orbit.apk'):
+    sys.exit('Installation failed')
+try:
+    adb('shell','am','start','-W','-n',package+'/android.app.NativeActivity')
+    time.sleep(4)
+    pid=adb('shell','pidof',package)
+    if not pid.isdigit() or not focused():
+        sys.exit('Demo not focused, skipping touch')
+    if not display_only and ready() and focused():
+        adb('shell','input','tap','400','350')
+    time.sleep(5)
+    logs=adb('logcat','-d','--pid='+pid,'-v','raw','Orbit16:I','*:S')
+    print(logs)
+    samples=[tuple(map(int,m)) for m in re.findall(r'swaps=(\d+) ms=(\d+) direction=(-?\d+)',logs)]
+    if not samples or 'FAIL' in logs or samples[-1][1]<=0:
+        sys.exit('No valid swap interval')
+    if not display_only and (samples[0][2]!=1 or samples[-1][2]!=-1 or 'touch frame=' not in logs):
+        sys.exit('Presentation or input failed')
+    n,ms,_=samples[-1]
+    print('Successful swaps per second',round((n-1)*1000/ms,2))
+    layers=adb('shell','dumpsys','SurfaceFlinger','--list').splitlines()
+    layer=next(x for x in layers if x.startswith(package+"/android.app.NativeActivity#"))
+    if not re.fullmatch(r'[a-zA-Z0-9_./ #:-]+',layer):
+        sys.exit('Unexpected layer name')
+    timings=adb('shell',"dumpsys SurfaceFlinger --latency '"+layer+"'")
+    times=[int(s.split()[1]) for s in timings.splitlines()[1:] if len(s.split())==3 and 0<int(s.split()[1])<2**63-1]
+    print('Compositor timestamps',len(set(times)))
+    if len(set(times))<30:
+        sys.exit('Insufficient compositor evidence')
+    print('Last window presented fps',round((len(set(times))-1)*1e9/(max(times)-min(times)),2))
+finally:
+    print('Uninstall',adb('uninstall',package))

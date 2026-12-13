@@ -6,6 +6,8 @@ An experimental Cell-to-ARM64 runtime for Android. The current demo, **Dusk**, t
 
 [Watch the 120-frame capture](media/Dusk-Zenfone.mp4) · [Architecture and reproduction](dusk/README.md) · [Next milestones](ROADMAP.md)
 
+[Experiment 16 · Orbit](dusk/orbit/README.md) adds a standalone ARM64 OpenGL ES scene with shader and presentation checks.
+
 ## Start here
 
 Use Python 3 and FFmpeg on Linux to replay the archived checks. This does not connect to a device or run a host CPU benchmark.
