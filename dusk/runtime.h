@@ -10,6 +10,7 @@ typedef float F __attribute__((vector_size(16)));
 typedef unsigned U;
 typedef unsigned long L;
 typedef unsigned char B;
+typedef B ByteVec __attribute__((vector_size(16)));
 typedef U V __attribute__((vector_size(16)));
 #ifdef TIDE
 extern int __android_log_print(int,const char*,const char*,...);
@@ -94,6 +95,14 @@ static int execute(State *s){
  else for(U i=0;i<4;i++)put(p+4*i,r[t][i]);}
  else if((op&~3)==0x108||(op&~3)==0x100){
  if((r[t][0]!=0)==((op&~3)==0x108))pc=(old+4*s16)&0x3fffc;}
+ else if(op==83||op==211){
+    V x=r[a],y=r[b],out;
+    for(U j=0;j<16;j++){
+        U left=((B*)&x)[j],right=((B*)&y)[j];
+        ((B*)&out)[j]=op==83?(left>right?left-right:right-left):(left+right+1)/2;
+    }
+    r[t]=out;
+ }
  else if(op==201)r[t]=~(r[a]&r[b]);
  else if(op==73)r[t]=~(r[a]|r[b]);
  else if(op==585)r[t]=~(r[a]^r[b]);

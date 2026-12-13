@@ -1,0 +1,75 @@
+#include "../tide/guest.c"
+extern long read(int,void*,L),write(int,const void*,L);
+extern int printf(const char*,...),fflush(void*),pthread_barrier_destroy(void*);
+static B file[32*1024*1024];
+static L barrier[16],threads[6];
+static U workers,stopping;
+static void *work(void *arg){
+    for(;;){
+        pthread_barrier_wait(barrier);
+        if(stopping)return 0;
+        for(U i=(L)arg;i<6;i+=workers)layer_job(i);
+        pthread_barrier_wait(barrier);
+    }
+}
+void pool(U n){
+    if(workers>1){
+        stopping=1;pthread_barrier_wait(barrier);
+        for(U i=0;i<workers;i++)MUST(!pthread_join(threads[i],0));
+        MUST(!pthread_barrier_destroy(barrier));
+    }
+    workers=n;stopping=0;
+    if(n>1){
+        MUST(n<=6&&!pthread_barrier_init(barrier,0,n+1));
+        for(L i=0;i<n;i++)MUST(!pthread_create(threads+i,0,work,(void*)i));
+    }
+}
+static int lab(L *regs){
+    if(regs[11]==1&&stage==0){
+        if(workers==1)for(U i=0;i<6;i++)layer_job(i);
+        else {pthread_barrier_wait(barrier);pthread_barrier_wait(barrier);}
+        stage=1;
+    }else if(regs[11]==2&&stage==1)stage=2;
+    else return -1;
+    return 0;
+}
+static int os(L *g){
+    switch(g[11]){
+    case 1:g[3]=0x1000100;break; // synthetic process ID
+    case 147:g[3]=80000000;break;
+    case 403:{
+        L p=g[4],n=g[5],written=g[6];
+        if(g[3]>15||n>1024||p>sizeof mainmem-n||written>sizeof mainmem-4)return -1;
+        if(write(1,mainmem+p,n)!=(long)n)return -1;
+        put(mainmem+written,n);g[3]=0;break;
+    }
+    default:printf("unsupported syscall %lu\n",g[11]);return -1;
+    }
+    return 0;
+}
+int read_guest(int descriptor){
+    L n=0;
+    while(n<sizeof file){
+        long got=read(0,file+n,sizeof file-n);
+        if(got<0)return 0;
+        if(!got)break;
+        n+=got;
+    }
+    return n<sizeof file&&ppe_load_entry(&image,mainmem,sizeof mainmem,file,n,descriptor);
+}
+int probe(void){
+    L fault=0;
+    int ok=ppe_run(&image,0,0,os,&fault);
+    if(!ok)printf("stopped at pc=%lx\n",fault);
+    return ok;
+}
+void boot_guest(void){
+    for(int i=0;i<6;i++)MUST(load(states+i,guests[0].data,guests[0].size));
+}
+U guest_frame(U phase,U mode,void *out,L capacity,int verify){
+    MUST(workers&&capacity>=BYTES);
+    put(mainmem+SOUND+4,mode);stage=0;
+    MUST(ppe_run(&image,(phase+mode*120)*48,0,lab,0)&&stage==2);
+    memcpy(out,mainmem+FIFO,BYTES);
+    return get(mainmem+SOUND);
+}

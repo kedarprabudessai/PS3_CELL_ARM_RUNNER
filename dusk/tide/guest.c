@@ -1,21 +1,27 @@
 // Dusk guest CPU engines, isolated from EGL and Android callbacks.
 #include "../runtime.h"
 #include "../ppe_cpu.h"
+#ifndef EXTERNAL
 asm(".pushsection .rodata\n.global tide_start,tide_end\n.hidden tide_start,tide_end\ntide_start: .incbin \"build/tide.elf\"\ntide_end:\n.popsection");
 extern B tide_start[],tide_end[];
+#endif
 enum { FIFO=0x60000, BYTES=3024*60+24, SOUND=0x90000 };
-static B mainmem[0xa0000], snapshot[sizeof mainmem];
+#ifdef EXTERNAL
+static B mainmem[64*1024*1024];
+#else
+static B mainmem[0xa0000],snapshot[sizeof mainmem];
+#endif
 static PpeImage image;
 static int checking,stage;
+#ifndef EXTERNAL
 static inline B *addr(L a,U n){MUST(a<=sizeof mainmem-n);return mainmem+a;}
 static inline L get64(B *p){return ((L)get(p)<<32)|get(p+4);}
 static inline void put64(B *p,L a){put(p,a>>32);put(p+4,a);}
 #include "../services.h"
 #include "tide_ppe.h"
 
-static void run_layers(void){
-    MUST(stage==0);
-    for(U i=0;i<6;i++){
+#endif
+static void layer_job(U i){
         State *s=checking?&gold:states+i;
         memcpy(ram,mainmem+0x10000+i*16384,16384);
         reset(s,1);
@@ -24,7 +30,11 @@ static void run_layers(void){
         MUST(result==8192 && reads==1 && writes==1 && take_output(s,&word)
              && word==8 && !s->io.depth);
         memcpy(mainmem+0x40000+i*16384,ram+16384,16384);
-    }
+}
+#ifndef EXTERNAL
+static void run_layers(void){
+    MUST(stage==0);
+    for(U i=0;i<6;i++)layer_job(i);
     stage=1;
 }
 static void submit_fifo(void){MUST(stage==1);stage=2;}
@@ -52,3 +62,4 @@ U guest_frame(U phase,U mode,void *out,L capacity,int verify){
     memcpy(out,mainmem+FIFO,BYTES);
     return get(mainmem+SOUND);
 }
+#endif

@@ -33,3 +33,8 @@ bench
 phone
 laptop
 vectors.bin
+
+EBOOT.BIN
+PS3_GAME/
+*.ISO
+*.SELF
