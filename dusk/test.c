@@ -88,9 +88,7 @@ static void render(U color,U num){
  VkSubmitInfo submit={.sType=VK_STRUCTURE_TYPE_SUBMIT_INFO,.commandBufferCount=1,.pCommandBuffers=&cb};
  OK(vkQueueSubmit(queue,1,&submit,0));OK(vkQueueWaitIdle(queue));
 }
-asm(".pushsection .rodata\n.global assets,assetend\nassets: .incbin \"assets.bin\"\nassetend:\n.global ppelf\nppelf: .incbin \"scene.elf\"\n.popsection");
-extern B assets[],assetend[],ppelf[];
-static B mainmem[0x80000],saved[0x80000];
+#include "ppe_demo.h"
 static inline B *addr(L a){MUST(a<=sizeof mainmem-8);return mainmem+a;}
 static inline L get64(B*p){return ((L)get(p)<<32)|get(p+4);}
 static inline void put64(B*p,L a){put(p,a>>32);put(p+4,a);}
@@ -108,7 +106,7 @@ static void *thread(void *arg){
  for(;;){pthread_barrier_wait(barrier);if(!rounds)return 0;
  if(id<serial)for(U i=id;i<6;i+=serial)process(states+i,i,0);pthread_barrier_wait(barrier);}
 }
-static void service(U op){
+static void service(L op){
  if(op==1){
  times[0]=now();
  if(serial==1)for(U i=0;i<6;i++)process(states+i,i,0);
@@ -133,24 +131,6 @@ static void service(U op){
  MUST(!begun&&num==NV);times[3]=now();render(color,num);
  }}
 #include "ppe.h"
-static void interpret(U phase){
- L g[32]={0},ctr=0,eq=0;g[3]=phase*48;
- for(U i=0;i<100000;i++){
- U w=get(ppelf+0x1000+4*i),op=w>>26,t=w>>21&31,a=w>>16&31,b=w>>11&31;
- int d=(short)w;L at=g[a]+d;
- switch(op){
- case 14:case 15:g[t]=(a?g[a]:0)+(L)d*(op==14?1:65536);break;
- case 24:g[a]=g[t]|(w&65535);break;
- case 31:if(((w>>1)&1023)==266)g[t]=g[a]+g[b];else ctr=g[t];break;
- case 32:g[t]=get(addr(at));break;case 36:put(addr(at),g[t]);break;
- case 58:g[t]=get64(addr(at));break;case 62:put64(addr(at),g[t]);break;
- case 11:eq=g[a]==(L)d;break;
- case 16:if(t==16?--ctr:!eq)i+=d/4-1;break;
- case 17:service(g[11]);break;
- case 19:return;default:MUST(0);}
- }
- MUST(0);
-}
 static void frame(U phase,U rep,U group){
  L a=now();ppe(phase);L stop=now();
  L record[]={group,rep,phase,rounds,width,serial,times[0]-a,times[1]-times[0],times[2]-times[1],times[3]-times[2],stop-times[3],stop-a};
@@ -158,7 +138,7 @@ static void frame(U phase,U rep,U group){
 }
 void run(){
  init();MUST(!pthread_barrier_init(barrier,0,7));
- memcpy(mainmem+65536,assets,assetend-assets);
+ load_scene();
  for(L i=0;i<6;i++){MUST(load(states+i,guests[0].data,guests[0].size));MUST(!pthread_create(threads+i,0,thread,(void*)i));}
  MUST(load(&gold,guests[0].data,guests[0].size));
  width=640;height=360;capture=1;verify=1;rounds=32;

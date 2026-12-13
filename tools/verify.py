@@ -17,6 +17,7 @@ with tempfile.TemporaryDirectory() as tmp:
         shutil.copytree(root/path,folder)
         run(folder,script)
         print('Passed',path)
+    print(run(d,'tests/test_elf.py').strip())
     for script in ['ppe.py','translate.py','analyse.py','scaling_analysis.py','heavy_analysis.py']:
         output=run(d,script)
         if script=='analyse.py':

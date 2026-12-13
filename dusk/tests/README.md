@@ -1,0 +1,23 @@
+# PowerPC loader checkpoint
+
+The interpreter maps up to 16 non-overlapping PT_LOAD regions from a static, big-endian ELF64 PowerPC executable into the supplied guest RAM. The direct entry must point to four file-backed executable bytes. Loading validates the whole layout before writing guest memory. Uninitialized tails are zeroed. The AOT translator currently requires one executable region in the demo's 512 KiB address space. Both paths are intended for trusted fixtures. Neither supports function descriptors, dynamic linkage or SELF files.
+
+The second fixture deliberately puts code at 0x14000, its entry at 0x14008 and data at 0x30000. Starting at the first instruction returns without doing the work. Correct execution adds 9 to 33 and a zero-filled word, then stores 42. Each test pre-fills that region with nonzero bytes.
+
+From dusk/ with the AArch64 cross compiler on PATH, run these commands in order.
+
+```sh
+python3 tests/test_elf.py
+sh tests/build.sh
+qemu-aarch64 build/loader-test
+python3 tests/device.py DEVICE_SERIAL
+```
+
+The QEMU check is optional. Only the last command requires USB debugging. The test binary is temporary. Rebuild the fixture with GNU Binutils if the guest source changes.
+
+```sh
+powerpc64-linux-gnu-as -mbig -mppc64 -o tests/offset.o tests/offset.s
+powerpc64-linux-gnu-ld -z max-page-size=4096 -T tests/offset.ld -o tests/offset.elf tests/offset.o
+```
+
+On the Zenfone, interpreted and compiled execution both returned the expected stored value. The runtime rejected 19 malformed images and two invalid fetch/decode cases. The integrated scheduling build also produced 120 frames matching the archived SHA-256 values. To compare new captures, run runscale.py in a scratch copy after building, then run scaling_analysis.py there and compare frames.sha256 against the tracked version. The offline verifier checks archived traces only.
