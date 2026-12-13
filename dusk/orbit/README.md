@@ -12,18 +12,24 @@ ASUS_X00TD, Android 9. The GLES driver reports Adreno (TM) 512 and ES 3.2. This 
 |---|---|
 | Texture | All 518,400 pixels matched a four-quadrant reference at 960 × 540. |
 | Depth | Near geometry won in both orders. With depth disabled, the last black quad covered the screen. |
-| Translation | Four DP4, two MOV, TEX and MUL in constrained forms. Two camera views differed from hand-written GLSL at 3 and 2 pixels respectively. The cause is unresolved. |
-| Camera | 129,568 pixels changed in the red channel between views. |
-| Stream | 434,184 bytes, 7,236 vertices. Malformed header and truncated end rejected. Three runs produced identical hashes. |
+| Translation | Four DP4, two MOV, TEX and MUL in constrained forms. All 18 views matched hand-written GLSL exactly in two consecutive runs. |
+| Camera | 129,567 pixels changed in the red channel between views. |
+| Stream | 434,184 bytes, 7,236 vertices. Malformed header and truncated end rejected. The FIFO hash remained unchanged. |
 | Live window | 2160 × 1080. 540 successful swaps by 9,001 ms from the first callback. SurfaceFlinger reported 127 distinct presentation timestamps averaging 59.99 fps in its final window. |
-| Input | Tap-to-reverse implemented. The phone was locked so only display was tested. The temporary app was removed. |
+| Input | A tap at frame 302 reversed the camera. Four successive motion intervals confirmed the change at 60 fps. With revised DP4, a tap at frame 298 reversed motion for five measured intervals at 59.99 fps (126 compositor timestamps). The temporary app was removed. |
 | Separate Vulkan regression | All 120 Dusk scaling frame hashes matched. |
 
 The shader generator accepts logical instruction words before guest memory packing. See the [vertex](https://github.com/RPCS3/rpcs3/blob/master/rpcs3/Emu/RSX/Program/RSXVertexProgram.h) and [fragment](https://github.com/RPCS3/rpcs3/blob/master/rpcs3/Emu/RSX/Program/RSXFragmentProgram.h) encoding references. Other instructions and state are outside this test. Reference shaders share the same driver and inputs. These measurements establish neither physical RSX equivalence nor game performance.
 
+## Recheck
+
+Swapping only fragment programs preserved both original images. Swapping vertex programs reproduced the five mismatched pixels. Explicit W-to-X accumulation for DP4 replaced GLSL dot and matched both original matrix reference hashes. Sixteen more camera positions at 22.5-degree intervals also matched. This establishes agreement on this driver for these inputs. It does not determine the rounding behavior of the physical RSX.
+
+The original touch assertion failed when 12 taps alternated the direction and returned it to its initial value. The test now checks each reversal and requires motion in the expected direction over at least one uninterrupted post-touch sample interval.
+
 ## Replay
 
-From this directory run `python3 translate.py` to generate shader declarations and exercise invalid inputs. Run `python3 test.py --offline` to check the saved seven RGBA frames and FIFO in zenfone.xz against golden.sha256. Exact hashes are specific to this build and device. The three-pixel comparison limit reflects the measured results. The hash check also catches changes within that limit.
+From this directory run `python3 translate.py` to generate shader declarations and exercise invalid inputs. Run `python3 test.py --offline` to check the saved 39 RGBA frames and FIFO in zenfone.xz against golden.sha256. Exact hashes are specific to this build and device. Each translated frame must match its paired reference byte for byte. The hashes also detect changes affecting both paths.
 
 ## Device run
 

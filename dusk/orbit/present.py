@@ -37,8 +37,31 @@ try:
     samples=[tuple(map(int,m)) for m in re.findall(r'swaps=(\d+) ms=(\d+) direction=(-?\d+)',logs)]
     if not samples or 'FAIL' in logs or samples[-1][1]<=0:
         sys.exit('No valid swap interval')
-    if not display_only and (samples[0][2]!=1 or samples[-1][2]!=-1 or 'touch frame=' not in logs):
-        sys.exit('Presentation or input failed')
+    if not display_only:
+        direction = 1
+        taps = verified = 0
+        previous = None
+        for line in logs.splitlines():
+            touch = re.fullmatch(r'touch frame=(\d+) direction=(-?\d+)',line)
+            if touch:
+                taps += 1
+                direction *= -1
+                if int(touch[2]) != direction:
+                    sys.exit('Touch failed to reverse direction')
+                previous = None
+            swap = re.fullmatch(r'swaps=(\d+) ms=\d+ direction=(-?\d+) angle=(-?[\d.]+)',line)
+            if swap:
+                angle = float(swap[3])
+                if int(swap[2]) != direction:
+                    sys.exit('Unexpected direction during rendering')
+                if previous is not None and taps:
+                    if direction * (angle - previous) <= 0:
+                        sys.exit('Camera movement inconsistent with touch')
+                    verified += 1
+                previous = angle
+        if not taps or not verified:
+            sys.exit('Need a tap followed by two uninterrupted frame samples')
+        print('Reversals',taps,'verified post-touch motion intervals',verified)
     n,ms,_=samples[-1]
     print('Successful swaps per second',round((n-1)*1000/ms,2))
     layers=adb('shell','dumpsys','SurfaceFlinger','--list').splitlines()

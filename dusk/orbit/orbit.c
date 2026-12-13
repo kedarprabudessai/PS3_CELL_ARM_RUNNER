@@ -138,6 +138,7 @@ void run(void){
  CHECK(replay()==12);capture(12,0,0,0);}
  int n=city();
  for(int i=0;i<2;i++)for(int j=0;j<2;j++)capture(n,j,.54f+i*.68f,1);
+ for(int i=0;i<16;i++)for(int j=0;j<2;j++)capture(n,j,i*.39269908f,1);
  save(fifo,len*4);_exit(0);}
 #else
 #include "activity.h"

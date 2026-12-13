@@ -44,7 +44,9 @@ def translate(vp, fp):
         if op == 7:
             check(c == 0x8106c0c0 and attr == dst == 0 and row < 4 and mask in (8,4,2,1))
             target = 'gl_Position.' + 'xyzw'[(8,4,2,1).index(mask)]
-            expr = f'dot(p, rows[{row}])'
+            # Explicit W-to-X accumulation matched the matrix reference on
+            # this GLES driver. Other compilers may reassociate the sum.
+            expr = ' + '.join(f'p.{k} * rows[{row}].{k}' for k in 'wzyx')
         else:
             check(op == 1 and row == 0 and c == 0x81000000 and mask == 15)
             check(dst in (1,7) and attr in (3,8))

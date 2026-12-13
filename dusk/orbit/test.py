@@ -18,10 +18,11 @@ else:
     finally:
         sp.run(adb + ['shell', 'rm', '-f', path], check=True)
 size = 960*540*4
-if len(data) <= size*7:
+frame_count = 7 + 16*2
+if len(data) <= size*frame_count:
     sys.exit(repr(data[:200]) + ' incomplete frame stream')
-frames = [data[i*size:(i+1)*size] for i in range(7)]
-trace = data[7*size:]
+frames = [data[i*size:(i+1)*size] for i in range(frame_count)]
+trace = data[frame_count*size:]
 import struct, math
 if len(trace)!=434184 or trace[-8:]!=bytes.fromhex("0004180800000000"):
     sys.exit("unexpected trace size or termination")
@@ -35,19 +36,25 @@ red, green, blue, white, black = [bytes.fromhex(x+'ff') for x in
 expected = (red*480+green*480)*270+(blue*480+white*480)*270
 if frames[:3] != [expected,expected,black*(960*540)]:
     sys.exit('texture or depth mismatch '+str([x[:4] for x in frames[:3]]))
-for i in [3,5]:
-    diff = {k//4 for k,(a,b) in enumerate(zip(frames[i],frames[i+1])) if a!=b}
-    print("view", i, "mismatched pixels", len(diff))
-    if len(diff) > 3:
-        sys.exit('shader mismatch')
-    if not offline: Path(f'build/view{i}.rgba').write_bytes(frames[i])
+for i in range(3,frame_count,2):
+    if frames[i] != frames[i+1]:
+        diff = sum(a != b for a,b in zip(memoryview(frames[i]).cast('I'),
+                                          memoryview(frames[i+1]).cast('I')))
+        sys.exit(f'view {(i-3)//2}: {diff} mismatched pixels')
+    if not offline and i in (3,5):
+        Path(f'build/view{i}.rgba').write_bytes(frames[i])
+if len(set(frames[3::2])) != 18:
+    sys.exit('expected 18 distinct camera views')
+print('18 distinct views, zero mismatched pixels')
 changed = sum(a!=b for a,b in zip(frames[3][::4],frames[5][::4]))
 if changed < 50000 or not trace.startswith(bytes.fromhex('00040a74000000010004180800000005')):
     sys.exit('camera or trace failed')
 print('changed red pixels',changed,'trace bytes',len(trace))
 result = ''.join(sha256(b).hexdigest()+'  '+name+'\n' for b,name in
-                 zip(frames+[trace],['near','reverse','disabled','A','refA','B','refB','trace']))
-print(result)
+                 zip(frames[:7]+[trace],['near','reverse','disabled','A','refA','B','refB','trace']))
+result += ''.join(f'{sha256(b).hexdigest()}  sweep{i:02d}\n'
+                  for i,b in enumerate(frames[7::2]))
+print(result[:result.index('  trace')+7])
 if not offline: Path('build/results.sha256').write_text(result)
 if result != Path('golden.sha256').read_text():
     sys.exit('regression against Zenfone capture')
