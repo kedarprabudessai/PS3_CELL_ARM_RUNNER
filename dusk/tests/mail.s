@@ -1,0 +1,44 @@
+.text
+.global _start
+_start:
+ rdch $2,$ch29
+ il $3,4096
+ il $4,0
+ il $5,16
+ il $6,1
+ il $7,2
+ il $8,6
+ il $9,64
+ wrch $ch16,$3
+ wrch $ch17,$4
+ wrch $ch18,$4
+ wrch $ch19,$5
+ wrch $ch20,$6
+ wrch $ch21,$9
+ ai $3,$3,16
+ wrch $ch16,$3
+ wrch $ch18,$5
+ wrch $ch20,$7
+ wrch $ch21,$9
+ wrch $ch22,$8
+ wrch $ch23,$4
+ rdch $10,$ch24
+ wrch $ch28,$10
+ wrch $ch23,$6
+ rdch $11,$ch24
+ wrch $ch28,$11
+ rdch $12,$ch29
+ wrch $ch23,$7
+ rdch $13,$ch24
+ lqd $14,-16($3)
+ lqd $15,0($3)
+ a $16,$14,$15
+ a $16,$16,$12
+ stqd $16,0($3)
+ il $17,32
+ wrch $ch18,$17
+ wrch $ch21,$17
+ wrch $ch23,$7
+ rdch $18,$ch24
+ wrch $ch28,$18
+ stop 0x2000

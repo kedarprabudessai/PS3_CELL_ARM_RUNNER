@@ -6,6 +6,8 @@ An experimental Cell-to-ARM64 runtime for Android. The current demo, **Dusk**, t
 
 [Watch the 120-frame capture](media/Dusk-Zenfone.mp4) · [Architecture and reproduction](dusk/README.md) · [Next milestones](ROADMAP.md)
 
+[Experiment 16 · Orbit](dusk/orbit/README.md) adds a standalone ARM64 OpenGL ES scene with shader and presentation checks.
+
 ## Start here
 
 Use Python 3 and FFmpeg on Linux to replay the archived checks. This does not connect to a device or run a host CPU benchmark.
@@ -34,3 +36,9 @@ No game images, firmware, keys or third-party game assets are included. Use only
 ## Continue development
 
 Branch from main for each change, keep the baseline traces intact, and add a small regression fixture alongside any new translated operation. Record the device, toolchain, workload and validation method for new measurements. Link the results from this page when the change lands.
+
+## ARM development checkpoints
+
+- [PowerPC loader and instruction tests](dusk/tests/README.md) cover ELF mapping, boundary accesses and differential checks against independent scalar results.
+- [Guest services](dusk/SERVICES.md) describes the demo ABI, DMA queue and resumable channel operations.
+- The measurements under Dusk are the original baseline. Use a scratch checkout for new hardware captures.
