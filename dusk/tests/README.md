@@ -21,3 +21,18 @@ powerpc64-linux-gnu-ld -z max-page-size=4096 -T tests/offset.ld -o tests/offset.
 ```
 
 On the Zenfone, interpreted and compiled execution both returned the expected stored value. The runtime rejected 19 malformed images and two invalid fetch/decode cases. The integrated scheduling build also produced 120 frames matching the archived SHA-256 values. To compare new captures, run runscale.py in a scratch copy after building, then run scaling_analysis.py there and compare frames.sha256 against the tracked version. The offline verifier checks archived traces only.
+
+## Experiment 14 • ARM differential checks
+
+The build and device commands above include both suites. To run the new suite under QEMU or replay the archived Zenfone output, use these commands from dusk/.
+
+```sh
+qemu-aarch64 build/diff-test >build/check.bin
+python3 tests/check.py build/check.bin
+python3 tests/check.py tests/zenfone.bin
+python3 tests/test_decode.py
+```
+
+The two GNU-assembled fixtures use the same 256 deterministic inputs, including signed extrema and alternating zero and nonzero low bytes. The PPE fixture checks big-endian subword accesses up through the last byte of RAM. It compares output memory between interpreter and translated execution. The SPU fixture begins after its main code, branches backward and accesses the last local-store quadword using a negative displacement. It compares the complete machine state. The independent Python reference checks 96 PPE bytes and 112 SPU bytes per case. The archive stores one copy per case after on-device comparison. All 512 cases passed on the Zenfone and in the AArch64 preflight. This checks the supplied equations without claiming full Cell compatibility.
+
+To regenerate both ELF fixtures with GNU binutils, set AS_SPU and LD_SPU to the SPU assembler and linker and run sh tests/assemble.sh. Use a scratch checkout when regenerating.

@@ -1,8 +1,10 @@
 import re
 from pathlib import Path
 import struct
-names='layer'.split()
-out=open('blocks.h','w')
+import sys
+source=Path(sys.argv[1] if len(sys.argv)>1 else 'layer.elf')
+names=[source.stem]
+out=open(sys.argv[2] if len(sys.argv)>2 else 'blocks.h','w')
 def emit(*s):print(*s,file=out)
 def signed(k,w):return (k&((1<<(w-1))-1))-(k&(1<<(w-1)))
 def decode(pc,w):
@@ -21,7 +23,10 @@ def decode(pc,w):
   return f'transfer(s,&r[{t}],{A}[0]+({d*16}),{int((op&~7)==0x120)});',None
  k=b&31
  ops={192:f'{A}+{B}',577:f'{A}^{B}',65:f'{A}|{B}',960:f'(V)({A}=={B})',120:f'({A}<<{k})|({A}>>{(-k)%32})',193:f'{A}&{B}',705:f'{A}&~{B}',64:f'{B}-{A}',704:f'(V)({A}>{B})',123:f'{A}<<{b%64}' if b%64<32 else 'splat(0)',121:f'{A}>>{(-b)%64}' if (-b)%64<32 else 'splat(0)'}
+ ops.update({201:f'~({A}&{B})',73:f'~({A}|{B})',585:f'~({A}^{B})',713:f'{A}|~{B}',
+             576:f'(V)((SignedWords){A}>(SignedWords){B})'})
  val=ops.get(op)
+ if op&~7==96:val=f'splat({d})-{A}'
  if op==708:val=f'(V)((F){A}+(F){B})'
  if op&~3==516:val=f'splat({i})'
  for opcode,sign in [(224,'+'),(160,'&'),(544,'^'),(32,'|')]:
@@ -29,17 +34,18 @@ def decode(pc,w):
  if not val:raise ValueError(hex(w))
  return f'{T}={val};',None
 for name in names:
- data=Path(name+'.elf').read_bytes()
- assert data[:6]==b'\x7fELF\x01\x02' and data[18:20]==b'\x00\x17'
+ data=source.read_bytes()
+ if len(data)<52 or not (data[:6]==b'\x7fELF\x01\x02' and data[18:20]==b'\x00\x17'):raise ValueError('invalid SPU ELF')
  entry,ph=struct.unpack_from('>II',data,24)
- assert struct.unpack_from('>H',data,44)[0]==1
+ if ph+32>len(data) or struct.unpack_from('>H',data,44)[0]!=1:raise ValueError('invalid program table')
  typ,start,addr,_,length=struct.unpack_from('>5I',data,ph)
- assert typ==1 and length%4==0 and start+length<=len(data)
+ if typ!=1 or length%4 or addr%4 or start+length>len(data) or addr+length>262144:raise ValueError('invalid SPU load')
  words={addr+4*i:w[0] for i,w in enumerate(struct.iter_unpack('>I',data[start:start+length]))}
  ir={};todo=[entry];leaders={entry}
  while todo:
   p=todo.pop()
   if p in ir:continue
+  if p not in words:raise ValueError(f"invalid instruction address {p:#x}")
   code,targets=decode(p,words[p]);ir[p]=code
   if targets is None:todo.append(p+4)
   else:leaders.update(targets);todo.extend(targets)
@@ -47,6 +53,7 @@ for name in names:
  emit('static __attribute__((noinline)) int compiled_'+name+'(State *s){')
  regs=sorted(set(re.findall(r'r\[(\d+)\]', ' '.join(ir.values()))))
  for idx in regs:emit(f'V v{idx}=r[{idx}];')
+ if entry!=min(ir):emit(f'goto p{entry};')
  for p in sorted(ir):
   if p in leaders:
    emit(f'p{p}:;')

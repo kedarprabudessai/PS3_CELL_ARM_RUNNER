@@ -1,4 +1,7 @@
+#ifndef SPU_STANDALONE
 #include <vulkan/vulkan_core.h>
+#endif
+typedef int SignedWords __attribute__((vector_size(16)));
 typedef float F __attribute__((vector_size(16)));
 typedef unsigned U;
 typedef unsigned long L;
@@ -12,7 +15,11 @@ extern int printf(const char*,...),fflush(void*);
 #define send(p,n) call(64,1,(L)(p),n)
 #define clock(t) call(113,1,(L)(t),0)
 asm(".global _start\n_start: b run");
+#ifdef SPU_STANDALONE
+#define MUST(x) do{if(!(x))quit(__LINE__%250+1);}while(0)
+#else
 #define MUST(x) do{if(!(x)){printf("FAIL %d\n",__LINE__);fflush(0);quit(1+__LINE__%250);}}while(0)
+#endif
 static L now(void){L t[2];MUST(!clock(t));return t[0]*1000000000+t[1];}
 static void emit(B *p,L n){while(n){long k=send(p,n);MUST(k>0);p+=k;n-=k;}}
 typedef struct {
@@ -96,6 +103,12 @@ static int execute(State *s){
  else for(U i=0;i<4;i++)put(p+4*i,r[t][i]);}
  else if((op&~3)==0x108||(op&~3)==0x100){
  if((r[t][0]!=0)==((op&~3)==0x108))pc=(old+4*s16)&0x3fffc;}
+ else if(op==201)r[t]=~(r[a]&r[b]);
+ else if(op==73)r[t]=~(r[a]|r[b]);
+ else if(op==585)r[t]=~(r[a]^r[b]);
+ else if(op==713)r[t]=r[a]|~r[b];
+ else if(op==576)r[t]=(V)((SignedWords)r[a]>(SignedWords)r[b]);
+ else if((op&~7)==96)r[t]=splat(s10)-r[a];
  else if(op==193)r[t]=r[a]&r[b];
  else if(op==705)r[t]=r[a]&~r[b];
  else if(op==64)r[t]=r[b]-r[a];
@@ -117,7 +130,11 @@ static inline void transfer(State *s,V *reg,U address,int store){
  B *p=ls+(address&0x3fff0);
  for(U j=0;j<4;j++)if(store)put(p+j*4,(*reg)[j]);else (*reg)[j]=get(p+j*4);
 }
+#ifdef SPU_STANDALONE
+#include "vector.h"
+#else
 #include "blocks.h"
+#endif
 extern int pthread_create(L*,void*,void*(*)(void*),void*),pthread_join(L,void**);
 extern int pthread_barrier_init(void*,void*,U),pthread_barrier_wait(void*);
 extern void *memcpy(void*,const void*,L);

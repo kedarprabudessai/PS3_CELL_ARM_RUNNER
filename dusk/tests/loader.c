@@ -12,7 +12,7 @@ static long syscall3(L nr,L first,L second,L third) {
 #define CHECK(expr) do { if (!(expr)) syscall3(93,__LINE__,0,0); } while(0)
 asm(".global _start\n_start: b run\n.pushsection .data\n.global sample,end_sample\nsample: .incbin \"tests/offset.elf\"\nend_sample:\n.popsection");
 extern uint8_t sample[],end_sample[];
-static uint8_t *addr(L x){ CHECK(x<=sizeof memory-4);return memory+x; }
+static uint8_t *addr(L x,U width_bytes){ CHECK(x<=sizeof memory-width_bytes);return memory+x; }
 static void put(uint8_t *p,U x){for(int j=0;j<4;j++)p[j]=x>>(24-8*j);}
 #define get be32
 #include "offset.h"

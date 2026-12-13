@@ -17,18 +17,30 @@ static int ppe_execute(const PpeImage *im, uint64_t arg, void (*svc)(uint64_t)) 
         ip+=4;
         switch (op) {
         case 14: case 15: g[t]=base+(uint64_t)d*(op==14?1:65536); break;
-        case 24: g[a]=g[t]|(w&65535); break;
+        case 24: case 25: case 26: case 27: {
+            uint64_t value=(uint64_t)(w&65535) << ((op&1)*16);
+            g[a]=op<26 ? g[t]|value : g[t]^value;
+            break;
+        }
         case 31:
             if ((w&0xfc0007ff)==0x7c000214) g[t]=g[a]+g[b];
+            else if ((w&0xfc0007ff)==0x7c000038) g[a]=g[t]&g[b];
+            else if ((w&0xfc0007ff)==0x7c000378) g[a]=g[t]|g[b];
+            else if ((w&0xfc0007ff)==0x7c000278) g[a]=g[t]^g[b];
+            else if ((w&0xfc0007ff)==0x7c0000f8) g[a]=~(g[t]|g[b]);
+            else if ((w&0xfc0007ff)==0x7c000050) g[t]=g[b]-g[a];
             else if ((w&0xfc1fffff)==0x7c0903a6) ctr=g[t];
             else return 0;
             break;
+        case 34: case 38: case 40: case 44:
         case 32: case 36: case 58: case 62: {
-            unsigned size=op>=58?8:4;
+            unsigned size=(op==34||op==38)?1:(op==40||op==44)?2:op>=58?8:4;
             uint64_t at=base+d;
             if ((size==8 && (w&3)) || at>im->capacity || size>im->capacity-at) return 0;
             uint8_t *p=im->memory+at;
-            if (op==32) g[t]=be32(p);
+            if (op==34) g[t]=*p;
+            else if (op==40) g[t]=be16(p);
+            else if (op==32) g[t]=be32(p);
             else if (op==58) g[t]=be64(p);
             else for (unsigned j=0;j<size;j++) p[j]=g[t]>>(8*(size-1-j));
             break;
@@ -38,8 +50,8 @@ static int ppe_execute(const PpeImage *im, uint64_t arg, void (*svc)(uint64_t)) 
             eq=g[a]==(uint64_t)d;
             break;
         case 16:
-            if ((w&3) || !((t==16 && a==0) || (t==4 && a==2))) return 0;
-            if (t==16?--ctr:!eq) ip=ip-4+d;
+            if ((w&3) || !((t==16 && a==0) || ((t==4 || t==12) && a==2))) return 0;
+            if (t==16?--ctr:(t==12?eq:!eq)) ip=ip-4+d;
             break;
         case 17:
             if (!svc || w!=0x44000002) return 0;

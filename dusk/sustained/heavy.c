@@ -89,7 +89,7 @@ static void render(U color,U num){
  OK(vkQueueSubmit(queue,1,&submit,0));OK(vkQueueWaitIdle(queue));
 }
 #include "ppe_demo.h"
-static inline B *addr(L a){MUST(a<=sizeof mainmem-8);return mainmem+a;}
+static inline B *addr(L a,U width_bytes){MUST(a<=sizeof mainmem-width_bytes);return mainmem+a;}
 static inline L get64(B*p){return ((L)get(p)<<32)|get(p+4);}
 static inline void put64(B*p,L a){put(p,a>>32);put(p+4,a);}
 static L barrier[16],threads[6],times[4];
