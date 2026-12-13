@@ -27,7 +27,11 @@ static void frame(long now,void *data){
  if(!active||!vertices)return;
  if(!frames)start=last=now;
  angle+=direction*(now-last)*.00000000055f;last=now;
+#ifdef TIDE
+ live_tick(frames,direction,angle);
+#else
  draw(vertices,0,angle,1);
+#endif
  CHECK(eglSwapBuffers(display,surface));
  frames++;
  if(frames==1||frames%60==0)LOG("swaps=%d ms=%ld direction=%d angle=%.3f",frames,(now-start)/1000000,direction,angle);
@@ -37,6 +41,13 @@ static int poll_input(int fd,int events,void *q){
  void *event;
  while(AInputQueue_getEvent(q,&event)>=0){
  int motion=AInputEvent_getType(event)==2;
+#ifdef TIDE
+ if(AInputEvent_getType(event)==1&&AKeyEvent_getKeyCode(event)==96){
+   motion=1;
+   if(AKeyEvent_getAction(event)==0&&!AKeyEvent_getRepeatCount(event)){
+     direction=-direction;LOG("button A frame=%d direction=%d",frames,direction);}
+ }else
+#endif
  if(motion&&AMotionEvent_getAction(event)==0){
  direction=-direction;LOG("touch frame=%d direction=%d",frames,direction);}
  AInputQueue_finishEvent(q,event,motion);}
@@ -47,10 +58,19 @@ static void detach(Activity *a,void *q){AInputQueue_detachLooper(q);}
 static void resume(Activity *a){active=1;frames=0;schedule();}
 static void pause_render(Activity *a){active=0;}
 static void created(Activity *a,void *window){
- init(window);vertices=city();frames=0;
+ init(window);
+#ifdef TIDE
+ setup();vertices=N;audio_start();
+#else
+ vertices=city();
+#endif
+ frames=0;
  int w,h;eglQuerySurface(display,surface,EGL_WIDTH,&w);eglQuerySurface(display,surface,EGL_HEIGHT,&h);
  LOG("window %dx%d vertices=%d",w,h,vertices);schedule();}
 static void removed(Activity *a,void *window){
+#ifdef TIDE
+ audio_stop();
+#endif
  vertices=0;eglMakeCurrent(display,0,0,0);eglDestroySurface(display,surface);
  eglDestroyContext(display,context);eglTerminate(display);}
 void ANativeActivity_onCreate(Activity *a,void *saved,L size){

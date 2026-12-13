@@ -1,7 +1,10 @@
 #!/bin/sh
 set -eu
 mkdir -p build/lib/arm64-v8a
-python3 translate.py > build/shaders.h
+source_dir=.
+extra=""
+if [ "${TIDE:-}" = 1 ]; then source_dir=../orbit; extra="-DTIDE -I."; fi
+python3 "$source_dir"/translate.py > build/shaders.h
 T=aarch64-linux-gnu
 for mode in cli app; do
  flags=-fPIE
@@ -9,12 +12,17 @@ for mode in cli app; do
    [ -n "${FRAMEWORK:-}" ] || exit 0
    flags="-DAPP -fPIC"
  fi
- $T-gcc-13 -Wall -Werror -O3 -ffreestanding -fno-stack-protector -DANDROID $flags -I"${INC}" -Ibuild -c orbit.c -o build/$mode.o
+ $T-gcc-13 -Wall -Werror -O3 -ffreestanding -fno-stack-protector -DANDROID $flags -I"${INC}" -Ibuild $extra -c "$source_dir"/orbit.c -o build/$mode.o
  (
  cd build
- for lib in libc libEGL libGLESv3 libandroid liblog libm; do
+ if [ "${TIDE:-}" = 1 ]; then
+   $T-ld -r "$mode.o" cpu.o -o combined.o
+   mv combined.o "$mode.o"
+ fi
+ extralib=""; if [ "${TIDE:-}" = 1 ]; then extralib=libaaudio; fi
+ for lib in $extralib libc libEGL libGLESv3 libandroid liblog libm; do
  $T-nm -u $mode.o | awk -v lib="$lib" '$1=="U" {
- name=$2~/^egl/?"libEGL":$2~/^gl/?"libGLESv3":$2~/^A/?"libandroid":$2~/^__android/?"liblog":$2~/^(sin|cos)/?"libm":"libc"
+ name=$2~/^AAudio/?"libaaudio":$2~/^egl/?"libEGL":$2~/^gl/?"libGLESv3":$2~/^A/?"libandroid":$2~/^__android/?"liblog":$2~/^(sin|cos)/?"libm":"libc"
  if(name==lib)print ".global "$2"\n.type "$2",%function\n"$2": ret"}' > "$lib.s"
  $T-as "$lib.s" -o "$lib.o"
  $T-ld -shared -soname "$lib.so" "$lib.o" -o "$lib.so"
