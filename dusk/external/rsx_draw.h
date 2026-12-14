@@ -7,7 +7,15 @@ static U vp_load,vp_cload,vp_log_done;
 static float vp_const[468][4];
 static U vp_prog[512][4];
 static U voff[16],vfmt[16];
+static const B *dxt_cache_blk;
+static U dxt_cache_fmt;
+static B dxt_cache_px[16][4];
 static U rsx_morton(U x,U y,U w,U h){
+    if(w==h&&(w&(w-1))==0){
+        x=(x|(x<<8))&0x00FF00FFu;x=(x|(x<<4))&0x0F0F0F0Fu;x=(x|(x<<2))&0x33333333u;x=(x|(x<<1))&0x55555555u;
+        y=(y|(y<<8))&0x00FF00FFu;y=(y|(y<<4))&0x0F0F0F0Fu;y=(y|(y<<2))&0x33333333u;y=(y|(y<<1))&0x55555555u;
+        return x|(y<<1);
+    }
     U res=0,bit=1,xb=0,yb=0;
     while((1u<<xb)<w||(1u<<yb)<h){
         if((1u<<xb)<w){if(x&1)res|=bit;x>>=1;bit<<=1;xb++;}
@@ -15,21 +23,42 @@ static U rsx_morton(U x,U y,U w,U h){
     }
     return res;
 }
-static void rsx_dxt_rgb(const B *blk,U lx,U ly,B *out){
-    U c0=blk[0]|((U)blk[1]<<8),c1=blk[2]|((U)blk[3]<<8);
+static void rsx_dxt_decode_block(const B *blk,U base_fmt){
+    const B *cblk=base_fmt==0x86?blk:blk+8;
+    U c0=cblk[0]|((U)cblk[1]<<8),c1=cblk[2]|((U)cblk[3]<<8);
     U r0=((c0>>11)&31)*255/31,g0=((c0>>5)&63)*255/63,b0=(c0&31)*255/31;
     U r1=((c1>>11)&31)*255/31,g1=((c1>>5)&63)*255/63,b1=(c1&31)*255/31;
-    U code=blk[4]|((U)blk[5]<<8)|((U)blk[6]<<16)|((U)blk[7]<<24);
-    U idx=(code>>(2*(ly*4+lx)))&3;
-    if(idx==0){out[1]=r0;out[2]=g0;out[3]=b0;}
-    else if(idx==1){out[1]=r1;out[2]=g1;out[3]=b1;}
-    else if(c0>c1){
-        out[1]=idx==2?(2*r0+r1)/3:(r0+2*r1)/3;
-        out[2]=idx==2?(2*g0+g1)/3:(g0+2*g1)/3;
-        out[3]=idx==2?(2*b0+b1)/3:(b0+2*b1)/3;
-    }else if(idx==2){
-        out[1]=(r0+r1)>>1;out[2]=(g0+g1)>>1;out[3]=(b0+b1)>>1;
-    }else{out[0]=0;out[1]=0;out[2]=0;out[3]=0;}
+    U code=cblk[4]|((U)cblk[5]<<8)|((U)cblk[6]<<16)|((U)cblk[7]<<24);
+    B pal[4][4]={{255,(B)r0,(B)g0,(B)b0},{255,(B)r1,(B)g1,(B)b1},{255,0,0,0},{255,0,0,0}};
+    if(c0>c1||base_fmt!=0x86){
+        pal[2][1]=(B)((2*r0+r1)/3);pal[2][2]=(B)((2*g0+g1)/3);pal[2][3]=(B)((2*b0+b1)/3);
+        pal[3][1]=(B)((r0+2*r1)/3);pal[3][2]=(B)((g0+2*g1)/3);pal[3][3]=(B)((b0+2*b1)/3);
+    }else{
+        pal[2][1]=(B)((r0+r1)>>1);pal[2][2]=(B)((g0+g1)>>1);pal[2][3]=(B)((b0+b1)>>1);
+        pal[3][0]=0;
+    }
+    uint64_t ab=0;U a0=0,a1=0;
+    if(base_fmt==0x88){
+        a0=blk[0];a1=blk[1];
+        for(int k=0;k<6;k++)ab|=((uint64_t)blk[2+k])<<(8*k);
+    }
+    for(U i=0;i<16;i++){
+        U idx=(code>>(2*i))&3;
+        dxt_cache_px[i][0]=pal[idx][0];dxt_cache_px[i][1]=pal[idx][1];
+        dxt_cache_px[i][2]=pal[idx][2];dxt_cache_px[i][3]=pal[idx][3];
+        if(base_fmt==0x87){
+            U a=blk[(i>>1)];
+            dxt_cache_px[i][0]=((i&1)?(a>>4):(a&15))*17;
+        }else if(base_fmt==0x88){
+            U ai=(U)((ab>>(3*i))&7);
+            if(ai==0)dxt_cache_px[i][0]=(B)a0;
+            else if(ai==1)dxt_cache_px[i][0]=(B)a1;
+            else if(a0>a1)dxt_cache_px[i][0]=(B)(((8-ai)*a0+(ai-1)*a1)/7);
+            else if(ai==6)dxt_cache_px[i][0]=0;
+            else if(ai==7)dxt_cache_px[i][0]=255;
+            else dxt_cache_px[i][0]=(B)(((6-ai)*a0+(ai-1)*a1)/5);
+        }
+    }
 }
 static B *rsx_tex_base(U i,U bytes){
     if((tex_fmt[i]&3)==2){
@@ -41,43 +70,28 @@ static B *rsx_tex_base(U i,U bytes){
     return (tex_off[i]<=VRAM_SIZE&&bytes<=VRAM_SIZE-tex_off[i])?vram+tex_off[i]:0;
 }
 static void rsx_sample(const B *tp,U fmt,U w,U h,U pitch,float u,float v,B *argb){
-    argb[0]=255;argb[1]=255;argb[2]=255;argb[3]=255;
-    if(!tp||!w||!h)return;
-    u-=__builtin_floorf(u);v-=__builtin_floorf(v);
+    if(u<0.f||u>=1.f)u-=__builtin_floorf(u);
+    if(v<0.f||v>=1.f)v-=__builtin_floorf(v);
     U px=(U)(u*(float)w);if(px>=w)px=w-1;
     U py=(U)(v*(float)h);if(py>=h)py=h-1;
     U base_fmt=(fmt>>8)&0x9f,lin=(fmt>>5)&1;
     if(base_fmt==0x85){
         U off=lin?(py*(pitch?pitch:w*4)+px*4):(rsx_morton(px,py,w,h)*4);
-        const B *p=tp+off;
-        argb[0]=p[0];argb[1]=p[1];argb[2]=p[2];argb[3]=p[3];
+        __builtin_memcpy(argb,tp+off,4);
     }else if(base_fmt==0x81){
         U off=lin?(py*(pitch?pitch:w)+px):rsx_morton(px,py,w,h);
-        argb[0]=tp[off];
+        argb[0]=tp[off];argb[1]=255;argb[2]=255;argb[3]=255;
     }else if(base_fmt==0x86||base_fmt==0x87||base_fmt==0x88){
         U bsz=base_fmt==0x86?8:16,bw=(w+3)>>2,bh=(h+3)>>2;
         U bx=px>>2,by=py>>2,lx=px&3,ly=py&3;
         U boff=lin?(by*(pitch?pitch:bw*bsz)+bx*bsz):(rsx_morton(bx,by,bw,bh)*bsz);
         const B *blk=tp+boff;
-        if(base_fmt==0x86){
-            rsx_dxt_rgb(blk,lx,ly,argb);
-        }else if(base_fmt==0x87){
-            U a=blk[(ly*2)+(lx>>1)];
-            argb[0]=((lx&1)?(a>>4):(a&15))*17;
-            rsx_dxt_rgb(blk+8,lx,ly,argb);
-        }else{
-            U a0=blk[0],a1=blk[1],bi=ly*4+lx;
-            uint64_t ab=0;for(int k=0;k<6;k++)ab|=((uint64_t)blk[2+k])<<(8*k);
-            U idx=(U)((ab>>(3*bi))&7);
-            if(idx==0)argb[0]=a0;
-            else if(idx==1)argb[0]=a1;
-            else if(a0>a1)argb[0]=((8-idx)*a0+(idx-1)*a1)/7;
-            else if(idx==6)argb[0]=0;
-            else if(idx==7)argb[0]=255;
-            else argb[0]=((6-idx)*a0+(idx-1)*a1)/5;
-            rsx_dxt_rgb(blk+8,lx,ly,argb);
+        if(blk!=dxt_cache_blk||base_fmt!=dxt_cache_fmt){
+            rsx_dxt_decode_block(blk,base_fmt);
+            dxt_cache_blk=blk;dxt_cache_fmt=base_fmt;
         }
-    }
+        __builtin_memcpy(argb,dxt_cache_px[(ly<<2)|lx],4);
+    }else{argb[0]=255;argb[1]=255;argb[2]=255;argb[3]=255;}
 }
 static B *rsx_vptr(U attr,U idx){
     U fmt=vfmt[attr],sz=(fmt>>4)&15,stride=(fmt>>8)&255;
@@ -153,33 +167,39 @@ static void rsx_tri_screen(const RsxVert *v0,const RsxVert *v1,const RsxVert *v2
     if(minx<0)minx=0;if(miny<0)miny=0;if(maxx>(int)surf_w)maxx=(int)surf_w;if(maxy>(int)surf_h)maxy=(int)surf_h;
     if(minx>=maxx||miny>=maxy)return;
     U pitch=surf_pitch?surf_pitch:5120;
-    for(int y=miny;y<maxy;y++){
-        float py=(float)y+0.5f;
+    float dw0_dx=(y1-y2)*inv,dw1_dx=(y2-y0)*inv;
+    float dw0_dy=(x2-x1)*inv,dw1_dy=(x0-x2)*inv;
+    float px0=(float)minx+0.5f,py0=(float)miny+0.5f;
+    float w0_row=((x1-px0)*(y2-py0)-(y1-py0)*(x2-px0))*inv;
+    float w1_row=((x2-px0)*(y0-py0)-(y2-py0)*(x0-px0))*inv;
+    float du_dx=dw0_dx*v0->u+dw1_dx*v1->u-(dw0_dx+dw1_dx)*v2->u;
+    float dv_dx=dw0_dx*v0->v+dw1_dx*v1->v-(dw0_dx+dw1_dx)*v2->v;
+    float dz_dx=dw0_dx*v0->z+dw1_dx*v1->z-(dw0_dx+dw1_dx)*v2->z;
+    float du_dy=dw0_dy*v0->u+dw1_dy*v1->u-(dw0_dy+dw1_dy)*v2->u;
+    float dv_dy=dw0_dy*v0->v+dw1_dy*v1->v-(dw0_dy+dw1_dy)*v2->v;
+    float dz_dy=dw0_dy*v0->z+dw1_dy*v1->z-(dw0_dy+dw1_dy)*v2->z;
+    float w2_row=1.0f-w0_row-w1_row;
+    float u_row=w0_row*v0->u+w1_row*v1->u+w2_row*v2->u;
+    float v_row=w0_row*v0->v+w1_row*v1->v+w2_row*v2->v;
+    float z_row=w0_row*v0->z+w1_row*v1->z+w2_row*v2->z;
+    for(int y=miny;y<maxy;y++,w0_row+=dw0_dy,w1_row+=dw1_dy,u_row+=du_dy,v_row+=dv_dy,z_row+=dz_dy){
         B *row=vram+surf_off+y*pitch;
         float *zrow=zbuf+y*1280;
-        for(int x=minx;x<maxx;x++){
-            float px=(float)x+0.5f;
-            float w0=((x1-px)*(y2-py)-(y1-py)*(x2-px))*inv;
-            float w1=((x2-px)*(y0-py)-(y2-py)*(x0-px))*inv;
-            float w2=1.0f-w0-w1;
-            if(w0<-1e-4f||w1<-1e-4f||w2<-1e-4f)continue;
+        float w0=w0_row,w1=w1_row,tu=u_row,tv=v_row,pz=z_row;
+        for(int x=minx;x<maxx;x++,w0+=dw0_dx,w1+=dw1_dx,tu+=du_dx,tv+=dv_dx,pz+=dz_dx){
+            if(w0<-1e-4f||w1<-1e-4f||(1.0f-w0-w1)<-1e-4f)continue;
             if(depth_en&&is3d){
-                float pz=w0*v0->z+w1*v1->z+w2*v2->z;
                 if(pz>=zrow[x])continue;
                 zrow[x]=pz;
             }
             B tc[4]={255,255,255,255};
-            if(tp){
-                float tu=w0*v0->u+w1*v1->u+w2*v2->u;
-                float tv=w0*v0->v+w1*v1->v+w2*v2->v;
-                rsx_sample(tp,tfmt,tw,th,tpitch,tu,tv,tc);
-            }
+            if(tp)rsx_sample(tp,tfmt,tw,th,tpitch,tu,tv,tc);
             U a=tc[0];
             if(!a)continue;
             rsx_px++;
             B *dst=row+x*4;
             if(!blend_en||(a==255&&blend_d!=1)){
-                dst[0]=255;dst[1]=tc[1];dst[2]=tc[2];dst[3]=tc[3];
+                tc[0]=255;__builtin_memcpy(dst,tc,4);
             }else if(blend_d==1){
                 U r1=dst[1]+(tc[1]*a)/255,g1=dst[2]+(tc[2]*a)/255,b1=dst[3]+(tc[3]*a)/255;
                 dst[0]=255;dst[1]=r1>255?255:(B)r1;dst[2]=g1>255?255:(B)g1;dst[3]=b1>255?255:(B)b1;
