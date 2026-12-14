@@ -89,15 +89,31 @@ static int ppe_resume_slice(const PpeImage *im, uint64_t arg, void (*svc)(uint64
                     res[j]=idx<16?ctx->vr[a][idx]:ctx->vr[b][idx-16];
                 }
                 __builtin_memcpy(ctx->vr[t],res,16);
-            }else if((w&63)==46){ // vmaddfp
+            }else if((w&63)==46||(w&63)==47){ // vmaddfp / vnmsubfp
                 unsigned c=(w>>6)&31;
                 for(unsigned j=0;j<4;j++){
                     uint32_t ba=be32(ctx->vr[a]+4*j),bb=be32(ctx->vr[b]+4*j),bc=be32(ctx->vr[c]+4*j),br;
                     float fa,fb,fc,fr;
                     __builtin_memcpy(&fa,&ba,4);__builtin_memcpy(&fb,&bb,4);__builtin_memcpy(&fc,&bc,4);
-                    fr=fa*fc+fb;__builtin_memcpy(&br,&fr,4);
+                    fr=(w&63)==46?(fa*fc+fb):(fb-fa*fc);__builtin_memcpy(&br,&fr,4);
                     ctx->vr[t][4*j]=br>>24;ctx->vr[t][4*j+1]=br>>16;ctx->vr[t][4*j+2]=br>>8;ctx->vr[t][4*j+3]=br;
                 }
+            }else if(xo==0x404||xo==0x444||xo==0x484||xo==0x504){ // vand / vor / vandc / vnor
+                for(unsigned j=0;j<16;j++){
+                    uint8_t va=ctx->vr[a][j],vb=ctx->vr[b][j];
+                    ctx->vr[t][j]=xo==0x404?(va&vb):xo==0x444?(va|vb):xo==0x484?(va&~vb):~(va|vb);
+                }
+            }else if((xo&0x3ff)==0x0c6||(xo&0x3ff)==0x1c6||(xo&0x3ff)==0x2c6){ // vcmpeqfp / vcmpgefp / vcmpgtfp
+                unsigned all=1,none=1,op2=xo&0x3ff;
+                for(unsigned j=0;j<4;j++){
+                    uint32_t ba=be32(ctx->vr[a]+4*j),bb=be32(ctx->vr[b]+4*j);
+                    float fa,fb;__builtin_memcpy(&fa,&ba,4);__builtin_memcpy(&fb,&bb,4);
+                    int cond=op2==0x0c6?(fa==fb):op2==0x1c6?(fa>=fb):(fa>fb);
+                    uint8_t m=cond?0xff:0;
+                    __builtin_memset(ctx->vr[t]+4*j,m,4);
+                    if(cond)none=0;else all=0;
+                }
+                if(xo&0x400)cr[6]=all?8:none?2:0;
             }else if(xo==0x4c4){
                 for(unsigned j=0;j<16;j++)ctx->vr[t][j]=ctx->vr[a][j]^ctx->vr[b][j];
             }else if(xo==0x38c||xo==0x34c||xo==0x30c){ // vspltisw / vspltish / vspltisb
@@ -116,12 +132,13 @@ static int ppe_resume_slice(const PpeImage *im, uint64_t arg, void (*svc)(uint64
                     ctx->vr[t][4*j]=bits>>24;ctx->vr[t][4*j+1]=bits>>16;
                     ctx->vr[t][4*j+2]=bits>>8;ctx->vr[t][4*j+3]=bits;
                 }
-            }else if(xo==0x3ca){ // vctsxs
+            }else if(xo==0x3ca||xo==0x38a){ // vctsxs / vctuxs
                 float scale=(float)(1u<<a);
                 for(unsigned j=0;j<4;j++){
                     uint32_t raw=be32(ctx->vr[b]+4*j);float fv;__builtin_memcpy(&fv,&raw,4);
                     fv*=scale;
-                    int32_t iv=fv>=2147483648.0f?0x7fffffff:fv<-2147483648.0f?(int32_t)0x80000000:(int32_t)fv;
+                    uint32_t iv=xo==0x3ca?(uint32_t)(fv>=2147483648.0f?0x7fffffff:fv<-2147483648.0f?(int32_t)0x80000000:(int32_t)fv)
+                                         :(fv>=4294967296.0f?0xffffffffu:fv<=0.0f?0u:(uint32_t)fv);
                     ctx->vr[t][4*j]=iv>>24;ctx->vr[t][4*j+1]=iv>>16;ctx->vr[t][4*j+2]=iv>>8;ctx->vr[t][4*j+3]=iv;
                 }
             }else if(xo==0x1ce){ // vpkswss
@@ -158,10 +175,10 @@ static int ppe_resume_slice(const PpeImage *im, uint64_t arg, void (*svc)(uint64
                     int32_t rv=sa*sb;
                     ctx->vr[t][4*j]=rv>>24;ctx->vr[t][4*j+1]=rv>>16;ctx->vr[t][4*j+2]=rv>>8;ctx->vr[t][4*j+3]=rv;
                 }
-            }else if(xo==0x384){ // vsraw
+            }else if(xo==0x384||xo==0x284||xo==0x184){ // vsraw / vsrw / vslw
                 for(unsigned j=0;j<4;j++){
-                    int32_t va=(int32_t)be32(ctx->vr[a]+4*j);unsigned sh=be32(ctx->vr[b]+4*j)&31;
-                    int32_t rv=va>>sh;
+                    uint32_t ua=be32(ctx->vr[a]+4*j);unsigned sh=be32(ctx->vr[b]+4*j)&31;
+                    uint32_t rv=xo==0x184?(ua<<sh):xo==0x284?(ua>>sh):(uint32_t)((int32_t)ua>>sh);
                     ctx->vr[t][4*j]=rv>>24;ctx->vr[t][4*j+1]=rv>>16;ctx->vr[t][4*j+2]=rv>>8;ctx->vr[t][4*j+3]=rv;
                 }
             }else if(xo==0x08c||xo==0x18c){ // vmrghw / vmrglw
@@ -184,6 +201,9 @@ static int ppe_resume_slice(const PpeImage *im, uint64_t arg, void (*svc)(uint64
         case 48: case 52:
             if(!single_move(ppe_data(im,base+d,4),fp+t,op==48))return 0;
             break;
+        case 49: case 53:
+            if(!a||!single_move(ppe_data(im,base+d,4),fp+t,op==49))return 0;
+            g[a]=base+d;break;
         case 59: case 63:{
             double x=fp_value(fp[a]),y=fp_value(fp[b]),z=fp_value(fp[w>>6&31]),v;
             if(w&1)return 0;
@@ -229,12 +249,10 @@ static int ppe_resume_slice(const PpeImage *im, uint64_t arg, void (*svc)(uint64
             case 31:fp[t]=fp_bits(-(x*z+y));break;
             case 264:fp[t]=fp[b]&0x7fffffffffffffffULL;break;
             case 12:fp[t]=fp_bits((float)y);break;
-            case 15:if(!(y>=-2147483648.&&y<2147483648.))return 0;
-                fp[t]=(uint32_t)(int32_t)y;break;
+            case 15:fp[t]=(uint32_t)(y>=2147483648.?0x7fffffff:y<-2147483648.||!(y==y)?(int32_t)0x80000000:(int32_t)y);break;
             case 583:fp[t]=0;break; // mffs
             case 711:break; // mtfsf
-            case 815:if(!(y>=-9223372036854775808.&&y<9223372036854775808.))return 0;
-                fp[t]=(uint64_t)(int64_t)y;break;
+            case 815:fp[t]=y>=9223372036854775808.?0x7fffffffffffffffULL:y<-9223372036854775808.||!(y==y)?0x8000000000000000ULL:(uint64_t)(int64_t)y;break;
             case 40:fp[t]=fp_bits(-y);break;
             case 72:fp[t]=fp[b];break;
             case 846:fp[t]=fp_bits((double)(int64_t)fp[b]);break;

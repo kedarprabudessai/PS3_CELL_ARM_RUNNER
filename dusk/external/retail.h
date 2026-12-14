@@ -423,19 +423,9 @@ static int startup_call(L *g){
             if(clock_gettime(1,ts))return -1;
             g[3]=ts[0]*1000000+ts[1]/1000;return 0;
         }
-        if(nid==0xe6f2c1e7){ // sys_ppu_thread_once
-            B *ctrl=ppe_data(&image,g[3],4),*opd=ppe_data(&image,g[4],8);
-            if(!ctrl||!opd)return -1;
-            if(!get(ctrl)){
-                put(ctrl,1);
-                U ip=get(opd),toc=get(opd+4);
-                if(!ppe_can_fetch(&image,ip)||toc>=sizeof mainmem)return -1;
-                PpeContext cb={0};L fault=0;
-                cb.ip=ip;cb.lr=~0UL;cb.regs[1]=g[1]-128;cb.regs[2]=toc;cb.regs[13]=g[13];
-                if(ppe_resume(&image,0,0,startup_call,&fault,&cb)!=1)return -1;
-                put(ctrl,2);
-            }
-            g[3]=0;return 0;
+        if(nid==0xe6f2c1e7){ // sys_process_exit
+            printf("sys_process_exit(%ld)\n",g[3]);
+            return 1;
         }
         L at=g[3];
         if(at%4)return -1;

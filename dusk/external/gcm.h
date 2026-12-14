@@ -1,6 +1,6 @@
 // Single guest, one linear command buffer. No wrap or completion simulation.
 enum { CTX=BRIDGE+0x40000, CTRL=CTX+64, LABEL=CTX+4096,
-       LOCAL=0xc0000000u, VRAM_SIZE=64*1024*1024 };
+       LOCAL=0xc0000000u, VRAM_SIZE=256*1024*1024 };
 static B vram[VRAM_SIZE];
 static U io,io_len,cmd_len,next_io_off;
 static struct { L ea; U size,off; } ea_map[32];
@@ -72,6 +72,9 @@ static int labels(void){
             if(target>=4096)return 0;
             U v=get(dp+4);
             put(mainmem+LABEL+target,(v&0xff00ff00)|((v&255)<<16)|((v>>16)&255));
+        }else if(m==0x0200&&n>=2){
+            surf_w=get(dp+4)>>16;surf_h=get(dp+8)>>16;
+            if(!surf_w||surf_w>1280)surf_w=1280;if(!surf_h||surf_h>720)surf_h=720;
         }else if(m==0x0208&&n>=3){
             surf_pitch=get(dp+8);surf_off=get(dp+12);
         }else if(m==0x020c&&n>=1){
@@ -80,9 +83,13 @@ static int labels(void){
             surf_off=get(dp+4);
         }else if(m==0x1d90&&n>=1){
             clear_val=get(dp+4);
-        }else if(m==0x1d94&&n>=1&&(get(dp+4)&0xf0)&&surf_off<=VRAM_SIZE-5120*720){
-            U c=__builtin_bswap32(clear_val);
-            for(U i=0;i<1280*720;i++)__builtin_memcpy(vram+surf_off+4*i,&c,4);
+        }else if(m==0x1d94&&n>=1){
+            U cm=get(dp+4);
+            if((cm&0xf0)&&surf_off<=VRAM_SIZE-5120*720){
+                U c=__builtin_bswap32(clear_val),p=surf_pitch?surf_pitch:5120;
+                for(U y=0;y<surf_h;y++)for(U x=0;x<surf_w;x++)__builtin_memcpy(vram+surf_off+y*p+4*x,&c,4);
+            }
+            if(cm&3)for(U i=0;i<1280*720;i++)zbuf[i]=1.0f;
         }else if(m>=0x1a00&&m<=0x1a58){
             U ti=(m-0x1a00)>>5,tm=(m-0x1a00)&31;
             if(ti<3){
@@ -98,10 +105,40 @@ static int labels(void){
         }else if(m>=0x1740&&m<0x1780&&n>=1){
             U vi=(m-0x1740)>>2;
             for(U k=0;k<n&&vi+k<16;k++)vfmt[vi+k]=get(dp+4+4*k);
+        }else if(m==0x1e9c&&n>=1){
+            vp_load=get(dp+4)&511;
+        }else if(m>=0x0b80&&m<0x0c00&&n>=4){
+            for(U k=0;k+3<n&&vp_load<512;k+=4,vp_load++)
+                for(U w=0;w<4;w++)vp_prog[vp_load][w]=get(dp+4+4*(k+w));
+        }else if(m==0x1ea0&&n>=1){
+            vp_cload=get(dp+4)%468;
+        }else if(m==0x1efc&&n>=5){
+            vp_cload=get(dp+4)%468;
+            for(U k=1;k+3<n&&vp_cload<468;k+=4,vp_cload++)
+                for(U w=0;w<4;w++){U u=get(dp+4+4*(k+w));__builtin_memcpy(&vp_const[vp_cload][w],&u,4);}
+        }else if(m==0x030c&&n>=1){
+            depth_en=get(dp+4)&1;
         }else if(m==0x0310&&n>=1){
             blend_en=get(dp+4)&1;
+        }else if(m==0x0344&&n>=1){
+            blend_s=get(dp+4)&0xffff;if(n>=2)blend_d=get(dp+8)&0xffff;
+        }else if(m==0x0348&&n>=1){
+            blend_d=get(dp+4)&0xffff;
+        }else if(m==0x0a20&&n>=8){
+            U u0=get(dp+4),u1=get(dp+8),u4=get(dp+20),u5=get(dp+24);
+            __builtin_memcpy(&vp_ox,&u0,4);__builtin_memcpy(&vp_oy,&u1,4);
+            __builtin_memcpy(&vp_sx,&u4,4);__builtin_memcpy(&vp_sy,&u5,4);
+        }else if(m==0x181c&&n>=1){
+            idx_off=get(dp+4);if(n>=2)idx_dma=get(dp+8);
+        }else if(m==0x1820&&n>=1){
+            idx_dma=get(dp+4);
         }else if(m==0x1808&&n>=1){
             prim_mode=get(dp+4);
+        }else if(m==0x1824&&n>=1){
+            for(U k=0;k<n;k++){
+                U dw=get(dp+4+4*k);
+                rsx_draw(dw&0xffffff,(dw>>24)+1,1);
+            }
         }else if(m==0x1814&&n>=1){
             if(prim_mode==6&&(tex_fmt[0]&0xff00)==0xa100&&
                tex_wh[0]==0x028001e0&&tex_wh[1]==0x014000f0&&tex_wh[2]==0x014000f0){
