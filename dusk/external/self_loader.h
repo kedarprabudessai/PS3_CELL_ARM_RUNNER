@@ -26,7 +26,7 @@ static int load_self(L n,int descriptor){
                i,addr,size,mem,stored,be32(s+16),enc);
         if(!within(offset,stored,n)||!within(addr,mem,sizeof mainmem)||
            !within(be64(p+8),size,sizeof unpacked)||size>mem)return 0;
-        if(size&&enc)protected=1;
+        if(size&&enc&&!(enc==2&&be16(file+8)==0x8000&&offset>=header&&offset-header==be64(p+8)&&stored==size&&be32(s+16)==1))protected=1;
     }
     if(protected){
         printf("STOP protected SELF segments before mapping. PPE instructions=0\n");

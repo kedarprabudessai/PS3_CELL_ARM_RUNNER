@@ -49,6 +49,11 @@ int enable_cache(int request){
 }
 #include "memory_service.h"
 static int os(L *g){
+#ifdef HOMEBREW_HIGH
+    printf("svc %lu args %lx %lx %lx %lx %lx\n",g[11],g[3],g[4],g[5],g[6],g[7]);
+    if(g[11]==330)return reserve_address(g);
+    if(g[11]==337)return search_map(g);
+#endif
     switch(g[11]){
     case 348:case 349:case 352:return memory_call(g);
     case 1:g[3]=0x1000100;break; // synthetic process ID
@@ -78,10 +83,32 @@ int read_guest(int descriptor){
     if(n>=4&&be32(file)==0x53434500)return load_self(n,descriptor);
     return ppe_load_entry(&image,mainmem,sizeof mainmem,file,n,descriptor);
 }
+#include "retail.h"
+static PpeContext initial;
 int probe(void){
     heap_init();
     L fault=0;
-    int ok=ppe_run(&image,0,0,os,&fault);
+    initial=(PpeContext){.ip=image.start,.lr=~0UL};
+    initial.regs[2]=image.toc;
+    if(image.prx_size){
+        for(U i=0;i<image.count;i++)
+            if(image.segments[i].address+image.segments[i].memory_size>BRIDGE)return 0;
+        initial.regs[1]=sizeof mainmem-128;
+        if(!init_args(&initial)){printf("PRX startup rejected\n");return 0;}
+        printf("startup entry=%lx toc=%lx stack=%lx\n",image.start,image.toc,initial.regs[1]);
+    }
+    int ok=ppe_resume(&image,0,0,image.prx_size?startup_call:os,&fault,&initial);
+#ifdef PAD_SMOKE_TEST
+    // Alternate confirmation and release, then hold Up during the rally.
+    for(int i=1;ok==2&&i<2600;i++){
+        buttons=i==1||i==3?64:i>=6&&i<10?0x100000:0;
+        ok=ppe_resume(&image,0,0,startup_call,&fault,&initial);
+    }
+#endif
+#ifdef HOMEBREW_HIGH
+    report_fifo();
+#endif
+    if(image.prx_size)printf("completed interpreter operations=%lu\n",(L)initial.retired);
     if(!ok)printf("stopped at pc=%lx word=%08x\n",fault,ppe_can_fetch(&image,fault)?get(mainmem+fault):0);
     return ok;
 }
@@ -98,3 +125,6 @@ U guest_frame(U phase,U mode,void *out,L capacity,int verify){
     memcpy(out,mainmem+FIFO,BYTES);
     return get(mainmem+SOUND);
 }
+#ifdef FRAME_ACTIVITY
+#include "frame.h"
+#endif
