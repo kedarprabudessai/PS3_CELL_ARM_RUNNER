@@ -4,6 +4,8 @@
 
 Start with the smallest test that exercises your change. The current Android runtime lives in `dusk/external`. The numbered experiments preserve earlier designs and measurements.
 
+For the standalone Android app, follow the [library build and test guide](dusk/external/launcher/README.md). The separate guest-specific builds below remain useful for diagnostics.
+
 ## 1. Replay the repository checks
 
 From the repository root on Linux, with Python 3 and FFmpeg on PATH, run

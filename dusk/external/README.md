@@ -1,5 +1,7 @@
 # Experiment 18 · External guest execution
 
+Use the [Android library app](launcher/README.md) to import trusted homebrew from the system picker and switch games without rebuilding.
+
 The active Android runner supports direct framebuffer Ping Pong and a limited indexed-triangle renderer for Basicwater. Start with the developer guide to build either app. The original experiment below covers the standard CLI and Tide benchmarks.
 
 [Developer guide](../../DEVELOPMENT.md) · [Current project status](../../README.md)

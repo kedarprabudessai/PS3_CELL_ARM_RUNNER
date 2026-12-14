@@ -1,0 +1,188 @@
+package org.cellarmlab.player;
+
+import android.app.*;
+import android.content.*;
+import android.graphics.*;
+import android.os.*;
+import android.util.Log;
+import android.view.*;
+import android.widget.*;
+import java.io.*;
+import java.nio.*;
+import java.nio.channels.FileChannel;
+import java.util.concurrent.atomic.AtomicInteger;
+
+public final class Player extends Activity implements SurfaceHolder.Callback {
+    static {System.loadLibrary("cell");}
+    private static native String attach(Surface surface);
+    private static native String step(ByteBuffer first,int input);
+    private final HandlerThread emulation=new HandlerThread("ARM64 guest");
+    private Handler worker;
+    private boolean diagnostic,flight,stopped,started,connected,foreground;
+    private volatile boolean paused;
+    private volatile int held,keys;
+    private final AtomicInteger edges=new AtomicInteger();
+    private TextView status;
+    private String key,title;
+    private volatile String rate="";
+    private long epoch;
+    private int frames;
+    private void immersive(){
+        getWindow().getDecorView().setSystemUiVisibility(5894);
+    }
+    public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(focus)immersive();}
+    protected void onCreate(Bundle state){
+        super.onCreate(state);
+        key=getIntent().getStringExtra("key");
+        title=getIntent().getStringExtra("name");
+        flight=getIntent().getBooleanExtra("flight",false);
+        diagnostic="diagnostic".equals(key);
+        if(!diagnostic&&(key==null||!key.matches("[a-f0-9]{64}"))){finish();return;}
+        emulation.start();worker=new Handler(emulation.getLooper());
+        immersive();getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        FrameLayout root=new FrameLayout(this);root.setBackgroundColor(Color.BLACK);
+        SurfaceView display=new SurfaceView(this);
+        display.getHolder().setFixedSize(1280,720);
+        display.getHolder().addCallback(this);
+        root.addView(display,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
+        root.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+            int w=r-l,h=b-t;
+            if(w==0||h==0)return;
+            FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)display.getLayoutParams();
+            int fitW=Math.min(w,h*16/9),fitH=Math.min(h,w*9/16);
+            if(lp.width!=fitW||lp.height!=fitH){lp.width=fitW;lp.height=fitH;display.setLayoutParams(lp);}
+        });
+        root.setOnTouchListener((v,event)->input(v,event));
+        status=new TextView(this);status.setTextColor(0xffecf6ff);status.setTextSize(17);
+        status.setText("Loading "+title+"…");status.setGravity(Gravity.CENTER);
+        root.addView(status,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));
+        setContentView(root);
+    }
+    private int control(float x,float y){
+        if(flight){
+            if(x>.72f)return y<.5f?8:4;
+            if(x<.16f)return 0x800000;
+            if(x>.56f)return 0x200000;
+            return y<.5f?0x100000:0x400000;
+        }
+        return x<.45f?(y<.5f?0x100000:0x400000):x>.85f&&y<.25f?32:64;
+    }
+    private boolean input(View v,MotionEvent e){
+        int a=e.getActionMasked(),mask=0;
+        if(a!=MotionEvent.ACTION_UP&&a!=MotionEvent.ACTION_CANCEL){
+            for(int i=0;i<e.getPointerCount();i++){
+                if(a==MotionEvent.ACTION_POINTER_UP&&i==e.getActionIndex())continue;
+                mask|=control(e.getX(i)/v.getWidth(),e.getY(i)/v.getHeight());
+            }
+        }
+        if(a==MotionEvent.ACTION_DOWN||a==MotionEvent.ACTION_POINTER_DOWN){
+            final int pressed=mask;
+            edges.getAndUpdate(old->old|pressed);
+        }
+        held=mask;
+        return true;
+    }
+    public boolean dispatchKeyEvent(KeyEvent e){
+        int bit;
+        switch(e.getKeyCode()){
+        case KeyEvent.KEYCODE_DPAD_UP:bit=0x100000;break;
+        case KeyEvent.KEYCODE_DPAD_DOWN:bit=0x400000;break;
+        case KeyEvent.KEYCODE_DPAD_LEFT:bit=0x800000;break;
+        case KeyEvent.KEYCODE_DPAD_RIGHT:bit=0x200000;break;
+        case KeyEvent.KEYCODE_BUTTON_A:bit=64;break;
+        case KeyEvent.KEYCODE_BUTTON_B:bit=32;break;
+        case KeyEvent.KEYCODE_BUTTON_X:bit=128;break;
+        case KeyEvent.KEYCODE_BUTTON_Y:bit=16;break;
+        case KeyEvent.KEYCODE_BUTTON_START:bit=0x80000;break;
+        case KeyEvent.KEYCODE_BUTTON_R1:bit=8;break;
+        case KeyEvent.KEYCODE_BUTTON_L1:bit=4;break;
+        default:return super.dispatchKeyEvent(e);
+        }
+        if(e.getAction()==KeyEvent.ACTION_DOWN){keys|=bit;edges.getAndUpdate(old->old|bit);}
+        else keys&=~bit;
+        return true;
+    }
+    private void report(String s){
+        stopped=true;
+        Log.i("CellPlayer","Stopped after "+frames+" frames");
+        runOnUiThread(()->{
+            if(isFinishing()||isDestroyed())return;
+            status.setVisibility(View.GONE);
+            String summary=diagnostic?s:s+"\n\nFrames presented: "+frames;
+            new AlertDialog.Builder(this).setTitle(title).setMessage(summary)
+              .setCancelable(false).setPositiveButton("Return to library",(d,w)->finish()).show();
+        });
+    }
+    private void schedule(){
+        worker.removeCallbacks(draw);
+        if(!stopped&&connected&&foreground&&!paused)worker.post(draw);
+    }
+    private final Runnable draw=new Runnable(){
+        public void run(){
+            if(!connected||stopped||!foreground||paused)return;
+            long begin=SystemClock.uptimeMillis();
+            try{
+                ByteBuffer data=null;
+                if(!started){
+                    if(diagnostic){
+                        try(InputStream in=getAssets().open("test.ppc")){
+                            data=ByteBuffer.allocateDirect(256*1024);
+                            byte[] block=new byte[8192];
+                            for(int n;(n=in.read(block))!=-1;)data.put(block,0,n);
+                            data.flip();
+                            data=data.slice();
+                        }
+                    }else try(FileInputStream stream=openFileInput(key+".guest")){
+                        FileChannel c=stream.getChannel();
+                        data=c.map(FileChannel.MapMode.READ_ONLY,0,c.size());
+                    }
+                    started=true;
+                }
+                String error=step(data,held|keys|edges.getAndSet(0));
+                if(error!=null){report(error);return;}
+                long now=SystemClock.uptimeMillis();
+                if(frames++==0){
+                    epoch=now;
+                    runOnUiThread(()->status.setVisibility(View.GONE));
+                    Log.i("CellPlayer","First guest flip");
+                }else if(frames%30==1){
+                    rate=String.format(java.util.Locale.ROOT,"%.1f FPS",30000.0/Math.max(1,now-epoch));
+                    Log.i("CellPlayer","Frames "+frames+", ms per 30: "+(now-epoch));epoch=now;
+                }
+                if(!paused)worker.postAtTime(this,Math.max(now,begin+16));
+            }catch(Exception e){report("Cannot open the saved game. Try importing it again.");}
+        }
+    };
+    public void surfaceCreated(SurfaceHolder holder){
+        Surface surface=holder.getSurface();
+        worker.post(()->{
+            if(!surface.isValid())return;
+            String error=attach(surface);
+            if(error!=null){report(error);return;}
+            connected=true;schedule();
+        });
+    }
+    public void surfaceChanged(SurfaceHolder holder,int fmt,int w,int h){}
+    public void surfaceDestroyed(SurfaceHolder holder){
+        if(worker!=null)worker.post(()->{connected=false;attach(null);schedule();});
+    }
+    protected void onResume(){super.onResume();if(worker!=null)worker.post(()->{foreground=true;schedule();});}
+    protected void onPause(){
+        held=keys=0;edges.set(0);
+        if(worker!=null)worker.post(()->{foreground=false;schedule();});
+        super.onPause();
+    }
+    public void onBackPressed(){
+        if(paused||stopped){finish();return;}
+        paused=true;held=keys=0;edges.set(0);
+        String guide=flight?"Upper right: throttle up\nLower right: throttle down\nMiddle: pitch up or down\nFar left: roll left\nRight of center: roll right":"Left side: up or down\nRight side: Cross / confirm\nTop right corner: Circle / back";
+        new AlertDialog.Builder(this).setTitle("Paused  ·  "+title).setMessage(guide+(rate.isEmpty()?"":"\n\nLast 30 frames: "+rate))
+          .setNegativeButton("Library",(d,w)->finish()).setPositiveButton("Resume",null)
+          .setOnDismissListener(d->{if(!isFinishing()){immersive();paused=false;worker.post(this::schedule);}}).show();
+    }
+    protected void onDestroy(){
+        super.onDestroy();
+        // Native state is process-local. Discard all guest memory before the next launch.
+        android.os.Process.killProcess(android.os.Process.myPid());
+    }
+}
