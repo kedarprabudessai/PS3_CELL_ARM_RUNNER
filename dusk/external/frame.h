@@ -48,7 +48,7 @@ static void tick(long now,void *unused){
         if(n>=sizeof file){failed=1;return;}
         memcpy(file,input_begin,n);
         ok=load_self(n,1)?probe():0;
-    }else ok=ppe_resume(&image,0,0,startup_call,&fault,&initial);
+    }else ok=run_threads(&fault);
     if(ok!=2||!flipped){
         failed=1;
         TRACE("stop frame=%u pc=%lx word=%08x",frames,fault,ppe_can_fetch(&image,fault)?get(mainmem+fault):0);

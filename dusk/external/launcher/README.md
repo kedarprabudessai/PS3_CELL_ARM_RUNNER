@@ -1,12 +1,22 @@
-# Cell ARM Lab for Android · 0.3.0
+# Cell ARM Lab for Android · 0.4.0
 
 One ARM64 Android app can import and run multiple trusted homebrew programs. It uses the project's PowerPC64 interpreter and a limited software renderer. It includes a PowerPC self-test. Supply games separately.
+
+## 0.4.0 development build
+
+[Signed ARM64 APK](../../../releases/Cell-ARM-Lab-0.4.0-arm64.apk) · [Checksum](../../../releases/SHA256SUMS)
+
+The ARM64 command-line runner on the Zenfone reached 15,509,665 operations across cooperative PPU threads with BLES02219. It stopped at PC 0x1b258 on mulhd (0x7c641892). No game frame appeared. The APK passed signature verification and the importer passed 13 host checks. This APK has not been tested on device.
+
+The runner handles limited mutex and semaphore operations, reads PARAM.SFO and processes some graphics state packets. Callback registration does not provide full event delivery. Audio, trophy support, general SPU scheduling and retail rendering remain incomplete. The first flip request contains setup commands and is not evidence of rendered pixels.
+
+To reproduce with trusted local files on an ARM64 Android device, build with `HOMEBREW_HIGH=1 sh build.sh`, then place runner-high, the matching game.elf and disc.iso together in a private test directory. In an ADB shell in that directory run `./runner-high disc3 3<disc.iso <game.elf`. Keep guest files out of Git. Test signed high multiplication against edge cases before the next startup run.
 
 ## Retail startup tests
 
 Select exactly one local ISO and its separately prepared trusted big-endian PowerPC64 ELF together in **Import game**. The picker pairs these automatically and checks the embedded ELF header and program table against the supplied ELF. This check does not authenticate machine code. The app copies the ELF into private storage and keeps a read grant for the ISO. Keep the original ISO available. Direct protected SELF decoding is unsupported.
 
-On the Zenfone, San Andreas BLES02219 with a locally prepared ELF reached 1,209,283 instructions before stopping at cellSysutil 4692ab35, PC 10c0030c. Zero frames appeared. The next task is to identify this service and test its arguments and return behavior independently. PRX startup now has a 100 million instruction limit per dispatch. Reciprocal square root uses an approximation. Exit callbacks are recorded only.
+On the Zenfone, San Andreas BLES02219 with a locally prepared ELF reached 1,209,283 instructions before stopping at cellSysutil 4692ab35, PC 10c0030c. Zero frames appeared. This was the 0.3.0 result. The newer runtime accepts the audio configuration and remains silent. PRX startup now has a 100 million instruction limit per dispatch. Reciprocal square root uses an approximation. Exit callbacks are recorded only.
 
 ## Play
 

@@ -1,5 +1,9 @@
 # From the Dusk prototype to an emulator
 
+[0.4.0 ARM64 development APK](releases/Cell-ARM-Lab-0.4.0-arm64.apk) · [Latest startup result and reproduction](dusk/external/launcher/README.md)
+
+San Andreas reached disc metadata and graphics initialization in the ARM64 diagnostic runner. Gameplay remains unsupported.
+
 The baseline tag is `experiments-01-12`. Keep the previous measurements reproducible as the runtime evolves.
 
 1. **Completed · Separate the loader from Dusk.** [ARM loader checks](dusk/tests/README.md) cover a second guest, zero-filled data, redirected entry and malformed inputs.

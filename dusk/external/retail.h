@@ -1,3 +1,4 @@
+#include "sync2.h"
 #include "modules.h"
 #ifdef HOMEBREW_HIGH
 #include "gcm.h"
@@ -44,7 +45,54 @@ static int startup_call(L *g){
     U nid=imports[k].nid;
     B *name=imports[k].name;
     printf("import %.63s %08x\n",name,nid);
+    if(!memcmp(name,"sys_fs",7)&&disc_fd>=0){
+        switch(nid){
+        case 0x718bf5f8:return disc_call(801,g);
+        case 0x4d5ff8e2:return disc_call(802,g);
+        case 0x2cb51f0d:return disc_call(804,g);
+        case 0x7de6dced:return disc_call(808,g);
+        case 0xef3efa34:return disc_call(809,g);
+        case 0xa397d042:return disc_call(818,g);
+        default:return -1;
+        }
+    }
+    if(!memcmp(name,"sceNpTrophy",12)){g[3]=nid==0x39567781?0x80022903u:0x80022902u;return 0;} // trophies unavailable
+    if(!memcmp(name,"cellSync2",10))return sync2_call(g,nid);
 #ifdef HOMEBREW_HIGH
+    if(!memcmp(name,"cellGame",9)&&disc_fd>=0){
+        static int permitted;
+        if(nid==0xdb9819f3){
+            printf("data check type=%lu\n",g[3]);
+            if(g[3]<1||g[3]>3||(g[3]!=1&&!g[4]))return -1;
+            if(g[5]){
+                B *sz=ppe_data(&image,g[5],12);if(!sz)return -1;
+                put(sz,0);put(sz+4,~0u);put(sz+8,0);
+            }
+            permitted=g[3]==1?1:2;g[3]=permitted==1?0:2;return 0;
+        }
+        if(nid==0xb7a45caf||nid==0x3a5d726a)return game_param(g,nid==0xb7a45caf);
+        if(nid==0xf52639ea){
+            B *type=ppe_data(&image,g[3],4),*attrs=ppe_data(&image,g[4],4);
+            if(!g[3]||!g[4]||!type||!attrs)return -1;
+            if(g[5]){
+                B *sz=ppe_data(&image,g[5],12);if(!sz)return -1;
+                put(sz,0);put(sz+4,~0u);put(sz+8,0); // no writable HDD
+            }
+            if(g[6]){
+                B *dir=ppe_data(&image,g[6],32);if(!dir)return -1;
+                __builtin_memset(dir,0,32);
+            }
+            put(type,1);put(attrs,0);permitted=1;
+        }else if(nid==0x70acec67&&permitted){
+            static const char root[]="/dev_bdvd/PS3_GAME",usr[]="/dev_bdvd/PS3_GAME/USRDIR";
+            B *p=ppe_data(&image,g[3],128),*q=ppe_data(&image,g[4],128);
+            if(!g[3]||!g[4]||!p||!q)return -1;
+            if(permitted==2){*p=0;*q=0;}
+            else {memcpy(p,root,sizeof root);memcpy(q,usr,sizeof usr);}
+            permitted=0;
+        }else return -1;
+        g[3]=0;return 0;
+    }
     if(!memcmp(name,"cellAudio",10)&&nid==0x0b168f92){g[3]=0x80310704;return 0;} // audio unavailable
     if(!memcmp(name,"sys_io",7)){
         if(nid==0x8b72cda1&&pad_ports&&!g[3]){
@@ -60,6 +108,20 @@ static int startup_call(L *g){
             if(len==647)info[520]=1;else put(info+12,1);
             g[3]=0;return 0;
         }
+    }
+    if(!memcmp(name,"cellSysutilAvconfExt",21)){
+        static float gamma=1.0f;
+        if(g[3])return -1;
+        if(nid==0xc7020f62){
+            double value=fp_value(contexts[active].fpr[1]);
+            if(!(value>=0.8f&&value<=1.2f))return -1;
+            gamma=value;
+        }else if(nid==0x655a0364){
+            B *out=ppe_data(&image,g[4],4);
+            if(!g[4]||!out)return -1;
+            U bits;memcpy(&bits,&gamma,4);put(out,bits);
+        }else return -1;
+        g[3]=0;return 0;
     }
     if(!memcmp(name,"cellSysutil",12))return video_out(g,nid);
     if(!memcmp(name,"cellGcmSys",11))return gcm(g,nid);
@@ -103,9 +165,11 @@ static int startup_call(L *g){
             if(!callback[which])callback[which]=g[3];
             return 0;
         }
+        if(nid==0x24a1ea07)return spawn_thread(g);
+        if(nid==0xaff080a4&&active)return 1;
         if(nid==0x350d454e){
             if(g[3]>sizeof mainmem-8)return -1;
-            store64(g[3],0x1000001);g[3]=0;return 0;
+            store64(g[3],thread_id());g[3]=0;return 0;
         }
         if(nid==0x8461e528){
             extern int clock_gettime(int,L*);L ts[2];
@@ -128,10 +192,10 @@ static int startup_call(L *g){
         U id=get(m+16);
         if(!id||id>created||mutexes[id-1]!=at)return -1;
         if(nid==0x1573dc3f||nid==0xaeb78725){
-            if(get(m)==~0u)put(m,0x1000001);
-            else if(get(m)==0x1000001&&(get(m+8)&16))put(m+12,get(m+12)+1);
+            if(get(m)==~0u)put(m,thread_id());
+            else if(get(m)==thread_id()&&(get(m+8)&16))put(m+12,get(m+12)+1);
             else return -1;
-        }else if(nid==0x1bc200f4&&get(m)==0x1000001){
+        }else if(nid==0x1bc200f4&&get(m)==thread_id()){
             if(get(m+12))put(m+12,get(m+12)-1);
             else put(m,~0u);
         }else if(nid==0xc3476d0c&&get(m)==~0u){
@@ -157,7 +221,7 @@ static int init_args(PpeContext *c){
         g[13]=TLS_BASE+0x7000;
     }
 #endif
-    g[3]=1;g[4]=ARGS;g[5]=ARGS+16;g[6]=0;g[7]=0x1000001;
+    g[3]=1;g[4]=ARGS;g[5]=ARGS+16;g[6]=0;g[7]=thread_id();
     g[8]=image.tls;g[9]=image.tls_file;g[10]=image.tls_mem;
     g[11]=image.descriptor;g[12]=65536;
     return 1;

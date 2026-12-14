@@ -48,36 +48,42 @@ int enable_cache(int request){
     return fast;
 }
 #include "memory_service.h"
-#ifdef LIBRARY_APP
 #include "launcher/disc.h"
+void select_disc3(void){disc_fd=3;}
+#ifdef LIBRARY_APP
 static char terminal[256];
 static U terminal_len;
 static L last_svc;
 #endif
+#include "threads.h"
 static int os(L *g){
 #ifdef LIBRARY_APP
     last_svc=g[11];
+#endif
     if(disc_fd>=0&&(g[11]==801||g[11]==802||g[11]==804||g[11]==808||
         (g[11]==809&&g[3]>2)||g[11]==818))return disc_call(g[11],g);
-#endif
 #ifdef HOMEBREW_HIGH
     printf("svc %lu args %lx %lx %lx %lx %lx\n",g[11],g[3],g[4],g[5],g[6],g[7]);
     if(g[11]==330)return reserve_address(g);
     if(g[11]==337)return search_map(g);
 #endif
     switch(g[11]){
-    case 43: // Yield, only the main thread is runnable.
-        g[3]=0;return 0;
+    case 141:{ // cooperative microsecond sleep
+        if(g[3]>60000000)return -1;
+        wake[active]=monotonic_us()+g[3];g[3]=0;return SWITCH;
+    }
+    case 41:return active?1:-1;
+    case 43:g[3]=0;return started_threads>1?SWITCH:0;
     case 47:case 48:{
-        static U priority=1000;
-        if(g[3]!=0x1000001)return -1;
+        U index=g[3]-THREAD_BASE;
+        if(index>=started_threads)return -1;
         if(g[11]==47){
             if(g[4]>3071)return -1;
-            priority=g[4];
+            prio[index]=g[4];
         }else{
             B *dst=ppe_data(&image,g[4],4);
             if(!dst||!g[4]||(g[4]&3))return -1;
-            put(dst,priority);
+            put(dst,prio[index]);
         }
         g[3]=0;return 0;
     }
@@ -124,7 +130,20 @@ int read_guest(int descriptor){
     return ppe_load_entry(&image,mainmem,sizeof mainmem,file,n,descriptor);
 }
 #include "retail.h"
-static PpeContext initial;
+#define initial contexts[0]
+static int run_threads(L *fault){
+    for(U n=0;n<1024;n++){
+        int status=ppe_resume(&image,0,0,startup_call,fault,contexts+active);
+        if(status==1&&active)ended[active]=1;
+        else if(status!=SWITCH)return status;
+        if(!schedule_next())return 0;
+    }
+    return 0;
+}
+static L total_ops(void){
+    L sum=0;for(U i=0;i<started_threads;i++)sum+=contexts[i].retired;
+    return sum;
+}
 #ifdef LIBRARY_APP
 static L last_fault;
 #endif
@@ -140,7 +159,7 @@ int probe(void){
         if(!init_args(&initial)){printf("PRX startup rejected\n");return 0;}
         printf("startup entry=%lx toc=%lx stack=%lx\n",image.start,image.toc,initial.regs[1]);
     }
-    int ok=ppe_resume(&image,0,0,image.prx_size?startup_call:os,&fault,&initial);
+    int ok=image.prx_size?run_threads(&fault):ppe_resume(&image,0,0,os,&fault,&initial);
 #ifdef LIBRARY_APP
     last_fault=fault;
 #endif
@@ -148,13 +167,13 @@ int probe(void){
     // Alternate confirmation and release, then hold Up during the rally.
     for(int i=1;ok==2&&i<2600;i++){
         buttons=i==1||i==3?64:i>=6&&i<10?0x100000:0;
-        ok=ppe_resume(&image,0,0,startup_call,&fault,&initial);
+        ok=run_threads(&fault);
     }
 #endif
 #ifdef HOMEBREW_HIGH
     report_fifo();
 #endif
-    if(image.prx_size)printf("completed interpreter operations=%lu\n",(L)initial.retired);
+    if(image.prx_size)printf("completed interpreter operations=%lu\n",total_ops());
     if(!ok)printf("stopped at pc=%lx word=%08x\n",fault,ppe_can_fetch(&image,fault)?get(mainmem+fault):0);
     return ok;
 }

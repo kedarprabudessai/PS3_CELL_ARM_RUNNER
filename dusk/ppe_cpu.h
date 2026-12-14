@@ -35,6 +35,9 @@ static int ppe_resume(const PpeImage *im, uint64_t arg, void (*svc)(uint64_t),
     uint64_t local_fp[32]={0},*fp=ctx?ctx->fpr:local_fp;
     unsigned local_ca=0,*ca=ctx?&ctx->carry:&local_ca;
     unsigned local_cr[8]={0},*cr=ctx?ctx->cr:local_cr;
+    // Guest execution is serial. Drop reservations at every scheduler boundary.
+    uint64_t reservation=0,observed=0;
+    unsigned reserved_size=0;
     uint64_t low=0,high=0;
     for (unsigned step=0;step<((im->extra||im->prx_size)?100000000u:100000u);step++) {
         if (fault) *fault=ip;
@@ -77,7 +80,15 @@ static int ppe_resume(const PpeImage *im, uint64_t arg, void (*svc)(uint64_t),
         uint64_t base=a?g[a]:0;
         ip+=4;
         switch (op) {
-        case 4:if(!ctx||(w&2047)!=0x4c4)return 0;
+        case 4:
+            if(!ctx)return 0;
+            if((w&2047)==0x38c||(w&2047)==0x34c||(w&2047)==0x30c){
+                unsigned width=1u<<((w>>6)&3);
+                uint32_t val=(a^16)-16;
+                for(unsigned j=0;j<16;j++)ctx->vr[t][j]=val>>(8*(width-1-j%width));
+                break;
+            }
+            if((w&2047)!=0x4c4)return 0;
             for(unsigned j=0;j<16;j++)ctx->vr[t][j]=ctx->vr[a][j]^ctx->vr[b][j];
             break;
         case 33:case 41:case 45:{
@@ -126,6 +137,9 @@ static int ppe_resume(const PpeImage *im, uint64_t arg, void (*svc)(uint64_t),
                 fp[t]=(uint32_t)(int32_t)y;break;
             case 40:fp[t]=fp_bits(-y);break;
             case 72:fp[t]=fp[b];break;
+            case 815: // fctidz
+                if(!(y>=-0x1p63&&y<0x1p63))return 0;
+                fp[t]=(uint64_t)(int64_t)y;break;
             case 846:fp[t]=fp_bits((double)(int64_t)fp[b]);break;
             default:return 0;
             }
@@ -172,8 +186,9 @@ static int ppe_resume(const PpeImage *im, uint64_t arg, void (*svc)(uint64_t),
             uint32_t x=g[t],mask=(0xffffffffu>>mb)&(0xffffffffu<<(31-me));
             g[a]=(g[a]&~(uint64_t)mask)|(((x<<b)|(x>>((-b)&31)))&mask);break;
         }
-        case 21: { // rlwinm, including slwi and srwi
+        case 23: case 21: { // rlwnm, rlwinm, including slwi and srwi
             unsigned mb=w>>6&31,me=w>>1&31;
+            if(op==23)b=g[b]&31;
             uint32_t x=g[t],left=0xffffffffu>>mb,right=0xffffffffu<<(31-me);
             g[a]=((x<<b)|(x>>((-b)&31))) & (mb<=me?left&right:left|right);
             if(w&1)eq=!g[a];
@@ -187,6 +202,20 @@ static int ppe_resume(const PpeImage *im, uint64_t arg, void (*svc)(uint64_t),
                 g[t]=y-x-!cin;*ca=y>x||(cin&&y==x);break;
             }
             switch(w&2047){
+            case 40:case 168:case 301:case 429:{
+                unsigned xo=w&2047,n=(xo==40||xo==301)?4:8;
+                uint64_t at=base+g[b];
+                uint8_t *p=ppe_data(im,at,n);if(!p||at%n)return 0;
+                uint64_t current=n==4?be32(p):be64(p);
+                if(xo==40||xo==168){
+                    reservation=at;reserved_size=n;observed=g[t]=current;
+                }else{
+                    eq=reserved_size==n&&at==reservation&&current==observed;
+                    reserved_size=0;cr[0]=eq?2:0;
+                    if(eq)for(unsigned i=0;i<n;i++)p[i]=g[t]>>(8*(n-1-i));
+                }
+                break;
+            }
             case 556:case 492:break; // dcbt and dcbtst prefetch hints
             case 16:case 17: // subfc
             case 20:case 21: // addc
@@ -203,6 +232,10 @@ static int ppe_resume(const PpeImage *im, uint64_t arg, void (*svc)(uint64_t),
                 break;
             }
             case 116:g[a]=g[t]?__builtin_clzll(g[t]):64;break;
+            case 54:case 1078:{
+                unsigned sh=g[b]&127;
+                g[a]=sh>=64?0:((w&1024)?g[t]>>sh:g[t]<<sh);break;
+            }
             case 48:case 1072:{
                 unsigned sh=g[b]&63;uint32_t x=g[t];
                 g[a]=sh>=32?0:((w&1024)?x>>sh:x<<sh);break;
@@ -213,10 +246,12 @@ static int ppe_resume(const PpeImage *im, uint64_t arg, void (*svc)(uint64_t),
                 else {p[0]=g[t]>>8;p[1]=g[t];}
                 break;
             }
-            case 462:{
+            case 206:case 462:{
                 uint8_t *p=ppe_data(im,(base+g[b])&~15UL,16);
                 if(!p||!ctx)return 0;
-                __builtin_memcpy(p,ctx->vr[t],16);break;
+                if((w&2047)==206)__builtin_memcpy(ctx->vr[t],p,16);
+                else __builtin_memcpy(p,ctx->vr[t],16);
+                break;
             }
             case 1198:{uint8_t *p=ppe_data(im,base+g[b],8);if(!p)return 0;fp[t]=be64(p);break;}
             case 110:{if(!a||a==t)return 0;uint64_t at=base+g[b];
@@ -242,6 +277,12 @@ static int ppe_resume(const PpeImage *im, uint64_t arg, void (*svc)(uint64_t),
             case 18:g[t]=((__uint128_t)g[a]*g[b])>>64;break; // mulhdu
             case 150:g[t]=(int64_t)(int32_t)g[a]*(int32_t)g[b]>>32;break;
             case 22:g[t]=(uint64_t)(uint32_t)g[a]*(uint32_t)g[b]>>32;break;
+            case 978:if(!g[b]||(g[a]==(1ULL<<63)&&g[b]==~0ULL))return 0;
+                g[t]=(int64_t)g[a]/(int64_t)g[b];break;
+            case 914:if(!g[b])return 0;
+                g[t]=g[a]/g[b];break;
+            case 918:if(!(uint32_t)g[b])return 0;
+                g[t]=(uint32_t)g[a]/(uint32_t)g[b];break;
             case 982:if(!(uint32_t)g[b])return 0;
                 g[t]=(int32_t)((int64_t)(int32_t)g[a]/(int32_t)g[b]);break;
             default:goto other_xo;
@@ -373,6 +414,7 @@ static int ppe_resume(const PpeImage *im, uint64_t arg, void (*svc)(uint64_t),
             break;
         }
         case 16:
+            if(t==5||t==6||t==13||t==14)t&=~3u; // branch prediction hints
             t&=~1u;
             if(t==6||t==14)t-=2;
             if(t==24)t=16;
@@ -388,21 +430,37 @@ static int ppe_resume(const PpeImage *im, uint64_t arg, void (*svc)(uint64_t),
             if (w!=0x44000002) return 0;
             if (syscall_fn) {
                 int status=syscall_fn(g);
-                if(status==2&&ctx){
+                if(status==4&&ctx){ip-=4;status=3;} // retry blocked service on wake
+                if((status==2||status==3)&&ctx){
                     __builtin_memcpy(ctx->regs,g,sizeof g);
                     ctx->ip=ip;ctx->lr=lr;ctx->ctr=ctr;ctx->eq=eq;
-                    return 2;
+                    return status;
                 }
                 if(status!=0)return status>0;
             } else if(svc)svc(g[11]);
             else return 0;
             break;
         case 19:
+            if(w==0x4c00012c)break; // isync
             if(!(w&0x1fffff&~0x1c0000)&&!(t&3)){cr[t/4]=cr[a/4];if(!t)eq=!!(cr[0]&2);break;}
-            if((w&2047)==0x382){
+            if((w&63)==2){
                 unsigned bit=8>>(t%4);
-                if((cr[a/4]&(8>>(a%4)))||(cr[b/4]&(8>>(b%4))))cr[t/4]|=bit;else cr[t/4]&=~bit;
-                if(t==2)eq=!!(cr[0]&2);
+                int x=a==2?eq:!!(cr[a/4]&(8>>(a%4)));
+                int y=b==2?eq:!!(cr[b/4]&(8>>(b%4)));
+                int z;
+                switch(w&2047){
+                case 66:z=!(x|y);break;
+                case 258:z=x&!y;break;
+                case 386:z=x^y;break;
+                case 450:z=!(x&y);break;
+                case 514:z=x&y;break;
+                case 578:z=x==y;break;
+                case 834:z=x|!y;break;
+                case 898:z=x|y;break;
+                default:return 0;
+                }
+                if(z)cr[t/4]|=bit;else cr[t/4]&=~bit;
+                if(t==2)eq=z;
                 break;
             }
             if((w&0xffe0fffeu)==0x4e800420){if(w&1)lr=ip;ip=ctr&~(uint64_t)3;break;}

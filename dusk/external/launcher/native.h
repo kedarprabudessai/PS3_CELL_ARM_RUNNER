@@ -20,7 +20,7 @@ JNIEXPORT jstring JNICALL Java_org_cellarmlab_player_Player_attach(JNIEnv *env,j
 static jstring result(JNIEnv *env,int ok,L fault){
     if(ok==2&&flipped)return 0;
     char note[240];
-    if(ok==1)snprintf(note,sizeof note,"Program returned after %lu operations.\n\n%s",(L)initial.retired,terminal);
+    if(ok==1)snprintf(note,sizeof note,"Program returned after %lu operations.\n\n%s",total_ops(),terminal);
     else if(fault==0)snprintf(note,sizeof note,"Startup rejected. Unsupported segment, import or thread layout.");
     else {
         U word=ppe_can_fetch(&image,fault)?get(mainmem+fault):0;
@@ -30,9 +30,9 @@ static jstring result(JNIEnv *env,int ok,L fault){
             for(U j=0;j<64&&imports[i].name[j];j++){
                 B symbol=imports[i].name[j];name[j]=(symbol>=32&&symbol<127)?symbol:'?';
             }
-            snprintf(note,sizeof note,"Unsupported call or arguments\n%s  -  %08x\nPC %08lx · %lu ops",name,imports[i].nid,fault,(L)initial.retired);
+            snprintf(note,sizeof note,"Unsupported call or arguments\n%s  -  %08x\nPC %08lx · %lu ops",name,imports[i].nid,fault,total_ops());
         }else if(word==0x44000002)snprintf(note,sizeof note,"Unsupported system call or arguments: %lu\nPC %08lx",last_svc,fault);
-        else snprintf(note,sizeof note,"Execution stopped\nPC %08lx   Instruction %08x\n%lu operations",fault,word,(L)initial.retired);
+        else snprintf(note,sizeof note,"Execution stopped\nPC %08lx   Instruction %08x\n%lu operations",fault,word,total_ops());
     }
     return message(env,note);
 }
@@ -52,7 +52,7 @@ JNIEXPORT jstring JNICALL Java_org_cellarmlab_player_Player_step(JNIEnv *env,jcl
         if(!accepted)return message(env,"Cannot load this executable. Only supported big-endian PowerPC64 ELF and unencrypted developer SELF layouts can run.");
         launched=1;
         ok=probe();fault=last_fault;
-    }else ok=ppe_resume(&image,0,0,startup_call,&fault,&initial);
+    }else ok=run_threads(&fault);
     if(ok!=2||!flipped)return result(env,ok,fault);
     if(!window)return message(env,"Display disconnected.");
     Screen buf={0};

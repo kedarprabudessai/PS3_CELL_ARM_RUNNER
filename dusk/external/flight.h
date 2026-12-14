@@ -56,10 +56,10 @@ static int flight_draw(U id){
     B *dst=vram+display[id],*v[3];
     __builtin_memset(depth,0,sizeof depth);
     for(U off=start_fifo;off<end;){
-        B *p=vm_access(io+off,4);if(!p)return 0;
+        B *p=command_data(io+off,4);if(!p)return 0;
         U h=get(p),n=h>>18&2047,m=h&65535;off+=4;
         if(!n||n>(end-off)/4)return 0;
-        p=vm_access(io+off,4*n);if(!p)return 0;
+        p=command_data(io+off,4*n);if(!p)return 0;
         U val=get(p);off+=4*n;
         if(m==0x1740)stride=(val>>8)&255;
         if(m==0x1680)base=val;

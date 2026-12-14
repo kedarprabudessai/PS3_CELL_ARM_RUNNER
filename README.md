@@ -1,5 +1,9 @@
 # Cell ARM Lab
 
+[0.4.0 ARM64 development APK](releases/Cell-ARM-Lab-0.4.0-arm64.apk) · [Latest startup result and reproduction](dusk/external/launcher/README.md)
+
+San Andreas reached disc metadata and graphics initialization in the ARM64 diagnostic runner. Gameplay remains unsupported.
+
 Cell ARM Lab is an experimental PS3 runtime for ARM64 Android. It interprets PowerPC64 homebrew executables and implements selected system and graphics services. Earlier experiments translate known PPE and SPU fixtures ahead of time.
 
 **[Developer setup and handoff](DEVELOPMENT.md)** · [Device tests](dusk/external/STARTUP.md) · [Roadmap](ROADMAP.md)
