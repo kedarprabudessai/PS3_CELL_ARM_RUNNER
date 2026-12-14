@@ -118,7 +118,7 @@ static int labels(void){
                 for(U w=0;w<4;w++){U u=get(dp+4+4*(k+w));__builtin_memcpy(&vp_const[vp_cload][w],&u,4);}
         }else if(m==0x030c&&n>=1){
             depth_en=get(dp+4)&1;
-        }else if(m==0x0310&&n>=1){
+        }else if(m==0x0304&&n>=1){
             blend_en=get(dp+4)&1;
         }else if(m==0x0344&&n>=1){
             blend_s=get(dp+4)&0xffff;if(n>=2)blend_d=get(dp+8)&0xffff;

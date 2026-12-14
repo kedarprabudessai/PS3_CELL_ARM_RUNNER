@@ -188,27 +188,36 @@ static void rsx_tri_screen(const RsxVert *v0,const RsxVert *v1,const RsxVert *v2
         float w0=w0_row,w1=w1_row,tu=u_row,tv=v_row,pz=z_row;
         for(int x=minx;x<maxx;x++,w0+=dw0_dx,w1+=dw1_dx,tu+=du_dx,tv+=dv_dx,pz+=dz_dx){
             if(w0<-1e-4f||w1<-1e-4f||(1.0f-w0-w1)<-1e-4f)continue;
-            if(depth_en&&is3d){
-                if(pz>=zrow[x])continue;
-                zrow[x]=pz;
-            }
+            if(depth_en&&is3d&&pz>=zrow[x])continue;
             B tc[4]={255,255,255,255};
             if(tp)rsx_sample(tp,tfmt,tw,th,tpitch,tu,tv,tc);
             U a=tc[0];
-            if(!a)continue;
+            if(blend_en){
+                if(blend_s!=1&&!a)continue;
+                if((blend_d==1||blend_d==0x0301)&&!(tc[1]|tc[2]|tc[3]))continue;
+            }else if(!a)continue;
+            if(depth_en&&is3d&&!blend_en)zrow[x]=pz;
             rsx_px++;
             B *dst=row+x*4;
-            if(!blend_en||(a==255&&blend_d!=1)){
+            if(!blend_en||(a==255&&blend_d!=1&&blend_s!=1&&blend_d!=0x0301)){
                 tc[0]=255;__builtin_memcpy(dst,tc,4);
             }else if(blend_d==1){
-                U r1=dst[1]+(tc[1]*a)/255,g1=dst[2]+(tc[2]*a)/255,b1=dst[3]+(tc[3]*a)/255;
+                U a1=(blend_s==1)?256:(a+1);
+                U r1=dst[1]+((tc[1]*a1)>>8),g1=dst[2]+((tc[2]*a1)>>8),b1=dst[3]+((tc[3]*a1)>>8);
+                dst[0]=255;dst[1]=r1>255?255:(B)r1;dst[2]=g1>255?255:(B)g1;dst[3]=b1>255?255:(B)b1;
+            }else if(blend_s==1&&blend_d==0x0301){
+                U r1=tc[1]+((dst[1]*(256-tc[1]))>>8),g1=tc[2]+((dst[2]*(256-tc[2]))>>8),b1=tc[3]+((dst[3]*(256-tc[3]))>>8);
+                dst[0]=255;dst[1]=r1>255?255:(B)r1;dst[2]=g1>255?255:(B)g1;dst[3]=b1>255?255:(B)b1;
+            }else if(blend_s==1&&blend_d==0x0303){
+                U ia1=(255-a)+1;
+                U r1=tc[1]+((dst[1]*ia1)>>8),g1=tc[2]+((dst[2]*ia1)>>8),b1=tc[3]+((dst[3]*ia1)>>8);
                 dst[0]=255;dst[1]=r1>255?255:(B)r1;dst[2]=g1>255?255:(B)g1;dst[3]=b1>255?255:(B)b1;
             }else{
-                U ia=255-a;
+                U a1=a+1,ia1=(255-a)+1;
                 dst[0]=255;
-                dst[1]=(B)((tc[1]*a+dst[1]*ia)/255);
-                dst[2]=(B)((tc[2]*a+dst[2]*ia)/255);
-                dst[3]=(B)((tc[3]*a+dst[3]*ia)/255);
+                dst[1]=(B)((tc[1]*a1+dst[1]*ia1)>>8);
+                dst[2]=(B)((tc[2]*a1+dst[2]*ia1)>>8);
+                dst[3]=(B)((tc[3]*a1+dst[3]*ia1)>>8);
             }
         }
     }
@@ -256,6 +265,7 @@ static U rsx_vidx(U pos,int indexed){
 }
 static void rsx_draw(U first,U count,int indexed){
     if(count<3||count>4096)return;
+    if(rsx_skip_draw){rsx_tris++;return;}
     if(indexed)rsx_idx_draws++;else rsx_draws++;
     U tw=tex_wh[0]>>16,th=tex_wh[0]&0xffff,tfmt=tex_fmt[0],tpitch=tex_pitch[0];
     U base_fmt=(tfmt>>8)&0x9f;

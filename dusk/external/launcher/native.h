@@ -7,6 +7,12 @@ extern int ANativeWindow_lock(void*,Screen*,void*);
 extern int ANativeWindow_unlockAndPost(void*);
 extern void ANativeWindow_release(void*);
 extern int snprintf(char*,L,const char*,...);
+static L mono_ms(void){
+    L ts[2]={0,0};
+    extern int clock_gettime(int,L*);
+    clock_gettime(1,ts);
+    return ts[0]*1000L+(ts[1]/1000000L);
+}
 static int launched;
 static void *window;
 static jstring message(JNIEnv *env,const char *s){return (*env)->NewStringUTF(env,s);}
@@ -52,7 +58,28 @@ JNIEXPORT jstring JNICALL Java_org_cellarmlab_player_Player_step(JNIEnv *env,jcl
         if(!accepted)return message(env,"Cannot load this executable. Only supported big-endian PowerPC64 ELF and unencrypted developer SELF layouts can run.");
         launched=1;
         ok=probe();fault=last_fault;
-    }else ok=image.prx_size?run_ppu_threads(&initial,&fault):ppe_resume(&image,0,0,startup_call,&fault,&initial);
+    }else if(image.prx_size){
+        L t0=mono_ms();
+        static L next_draw_ms;
+        static int need_draw;
+        for(int round=0;round<32;round++){
+            rsx_skip_draw=!need_draw;
+            ok=run_ppu_threads(&initial,&fault);
+            if(ok==2&&flipped){
+                if(need_draw==1){
+                    L d_ms=mono_ms()-t0;
+                    next_draw_ms=mono_ms()+(d_ms>30?d_ms*2:60);
+                    need_draw=0;
+                    break;
+                }
+                flipped=0;ok=3;
+                if(need_draw==2){need_draw=1;continue;}
+                if(mono_ms()>=next_draw_ms){need_draw=2;continue;}
+            }else if(ok!=3)break;
+            if(mono_ms()-t0>=45)break;
+        }
+        rsx_skip_draw=0;
+    }else ok=ppe_resume(&image,0,0,startup_call,&fault,&initial);
     if(ok==3)return 0;
     if(ok!=2||!flipped)return result(env,ok,fault);
     if(!window)return message(env,"Display disconnected.");
@@ -62,10 +89,8 @@ JNIEXPORT jstring JNICALL Java_org_cellarmlab_player_Player_step(JNIEnv *env,jcl
     if(valid){
         B *src=vram+display[flipped-1];
         for(int y=0;y<720;y++){
-            B *dst=buf.bits+4*y*buf.stride;
-            for(int x=0;x<1280;x++,src+=4,dst+=4){
-                dst[0]=src[1];dst[1]=src[2];dst[2]=src[3];dst[3]=255;
-            }
+            U *dst=(U*)(buf.bits+4*y*buf.stride);
+            for(int x=0;x<1280;x++,src+=4)dst[x]=(U)src[1]|((U)src[2]<<8)|((U)src[3]<<16)|0xff000000u;
         }
     }
     flipped=0;
