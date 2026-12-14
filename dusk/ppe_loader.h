@@ -12,8 +12,10 @@ typedef struct {
 
 typedef struct {
     uint8_t *memory;
+    uint8_t *(*extra)(uint64_t,unsigned);
     size_t capacity;
     uint64_t start, toc, prx, prx_size;
+    uint64_t tls, tls_file, tls_mem, descriptor;
     unsigned count;
     PpeSegment segments[PPE_MAX_LOADS];
 } PpeImage;
@@ -47,6 +49,11 @@ static int ppe_load_entry(PpeImage *out, uint8_t *memory, size_t capacity,
         const uint8_t *h = elf + table + 56*i;
         uint32_t type = be32(h);
         if (type==2 || type==3) return 0; // No dynamic linker.
+        if(type==7){
+            if(im.tls_mem)return 0;
+            im.tls=be64(h+16);im.tls_file=be64(h+32);im.tls_mem=be64(h+40);
+            if(im.tls_file>im.tls_mem||im.tls>capacity||im.tls_mem>capacity-im.tls)return 0;
+        }
         if (type==0x60000002 && be64(h+32)) {
             if(im.prx_size)return 0;
             im.prx=be64(h+16);
@@ -58,8 +65,8 @@ static int ppe_load_entry(PpeImage *out, uint8_t *memory, size_t capacity,
         if (seg.file_size > seg.memory_size || seg.offset > length ||
             seg.file_size > length-seg.offset || seg.address > capacity ||
             seg.memory_size > capacity-seg.address) return 0;
-        if (align>1 && ((align & (align-1)) || seg.address%align!=seg.offset%align)) return 0;
         if (!seg.memory_size) continue;
+        if (align>1 && ((align & (align-1)) || seg.address%align!=seg.offset%align)) return 0;
         if (im.count==PPE_MAX_LOADS) return 0;
         for (unsigned j=0; j<im.count; ++j) {
             PpeSegment prev = im.segments[j];
@@ -77,6 +84,7 @@ static int ppe_load_entry(PpeImage *out, uint8_t *memory, size_t capacity,
             if (seg->file_size<8 || im.start<seg->address ||
                 im.start-seg->address>seg->file_size-8) continue;
             const uint8_t *opd=elf+seg->offset+(im.start-seg->address);
+            im.descriptor=im.start;
             im.start=be32(opd);
             im.toc=be32(opd+4);
             if (im.toc>=capacity) return 0;

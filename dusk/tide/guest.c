@@ -7,7 +7,11 @@ extern B tide_start[],tide_end[];
 #endif
 enum { FIFO=0x60000, BYTES=3024*60+24, SOUND=0x90000 };
 #ifdef EXTERNAL
+#ifdef HOMEBREW_HIGH
+static B mainmem[272*1024*1024];
+#else
 static B mainmem[64*1024*1024];
+#endif
 #else
 static B mainmem[0xa0000],snapshot[sizeof mainmem];
 #endif

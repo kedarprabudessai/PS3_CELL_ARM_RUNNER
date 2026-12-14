@@ -1,6 +1,6 @@
 # Cell ARM Lab
 
-An experimental Cell-to-ARM64 runtime for Android. The current demo, **Dusk**, translates a big-endian PowerPC64 program and six SPU jobs ahead of time. A small RSX command decoder sends triangles to Vulkan on a Zenfone Max Pro M1 (Snapdragon 636, Adreno 509).
+An experimental Cell-to-ARM64 runtime for Android. The original demo, **Dusk**, translates a big-endian PowerPC64 program and six SPU jobs ahead of time. A small RSX command decoder sends triangles to Vulkan on a Zenfone Max Pro M1 (Snapdragon 636, Adreno 509).
 
 [![Dusk rendered on the Zenfone](media/Dusk.png)](media/Dusk-Zenfone.mp4)
 
@@ -15,6 +15,12 @@ An experimental Cell-to-ARM64 runtime for Android. The current demo, **Dusk**, t
 [Experiment 19](dusk/external/STARTUP.md) tests unencrypted SELF loading, startup diagnostics and guest page allocation on Android.
 
 [Experiment 20 · Relay](dusk/external/relay/README.md) resolves six guest imports, tests thread startup and compares cached ARM code with the interpreter.
+
+## Playable homebrew on Android
+
+[Cell Lab Frame](dusk/external/STARTUP.md#continuous-ping-pong-on-android) ran a complete Ping Pong bot match on a Zenfone Max Pro M1. The guest drew 720p pixels directly into two video buffers. Android presented the frames and forwarded touch input to one virtual controller. The match reached 0–11 and returned to the menu.
+
+The [build instructions](dusk/external/STARTUP.md#ping-pong-first-frame-supersedes-the-initial-graphics-stop-above) require a separately supplied, trusted developer SELF. The generated APK embeds that executable and stays local. This test exercises direct framebuffer output. General RSX rendering and commercial game compatibility remain open.
 
 ## Start here
 

@@ -38,3 +38,7 @@ EBOOT.BIN
 PS3_GAME/
 *.ISO
 *.SELF
+
+*.apk
+*.jks
+*.keystore

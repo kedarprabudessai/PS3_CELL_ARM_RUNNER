@@ -1,5 +1,5 @@
 // Bounded high-level imports for the Relay fixture. No guest firmware is loaded.
-enum { BRIDGE=60*1024*1024, THREADS=4, STACK=65536 };
+enum { BRIDGE=sizeof mainmem-4*1024*1024, THREADS=4, STACK=65536 };
 enum { UNUSED, READY, WAITING, EXITED, JOINED };
 typedef struct {
     PpeContext cpu;
