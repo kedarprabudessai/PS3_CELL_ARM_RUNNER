@@ -1,4 +1,4 @@
-# Cell ARM Lab for Android · 0.3.0
+# Cell ARM Lab for Android · 0.4.0
 
 One ARM64 Android app can import and run multiple trusted homebrew programs. It uses the project's PowerPC64 interpreter and a limited software renderer. It includes a PowerPC self-test. Supply games separately.
 
@@ -6,7 +6,7 @@ One ARM64 Android app can import and run multiple trusted homebrew programs. It 
 
 Select exactly one local ISO and its separately prepared trusted big-endian PowerPC64 ELF together in **Import game**. The picker pairs these automatically and checks the embedded ELF header and program table against the supplied ELF. This check does not authenticate machine code. The app copies the ELF into private storage and keeps a read grant for the ISO. Keep the original ISO available. Direct protected SELF decoding is unsupported.
 
-On the Zenfone, San Andreas BLES02219 with a locally prepared ELF reached 1,209,283 instructions before stopping at cellSysutil 4692ab35, PC 10c0030c. Zero frames appeared. The next task is to identify this service and test its arguments and return behavior independently. PRX startup now has a 100 million instruction limit per dispatch. Reciprocal square root uses an approximation. Exit callbacks are recorded only.
+On the Zenfone Max Pro M1, San Andreas (`BLES02219`) with a locally prepared ELF and Europe ISO boots through `PARAM.SFO` inspection, `cellGame`, `sys_fs`, `cellSync2`, LV2 semaphores, `sys_ppu_thread_create`/`join`, controller polling, and RSX main-memory YUV420 video playback, rendering **1,381+ frames** (reaching ~56 FPS after the intro) and displaying the Rockstar Games and Rockstar North intro logos. After frame 477 (`cellGcmUnmapEaIoAddress` + `sys_ppu_thread_join`), execution continues cleanly, but post-intro non-YUV RSX 2D/3D textured draws (loading screens and menus) are not rasterized yet. Reciprocal square root uses an approximation. Exit callbacks are recorded only.
 
 ## Play
 

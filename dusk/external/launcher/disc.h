@@ -9,16 +9,9 @@ static int sector_read(B *out,L at,U size){
     return disc_fd>=0&&pread(disc_fd,out,size,at)==size;
 }
 static B upper_ascii(B c){return c>='a'&&c<='z'?c-32:c;}
-static int disc_lookup(L addr,DiscFile *result_file){
-    B path[1024],buf[2048];
-    if(disc_fd<0||!addr)return 0;
-    U n=0;
-    for(;n<sizeof path;n++){
-        B *p=ppe_data(&image,addr+n,1);
-        if(!p)return 0;
-        path[n]=*p;if(!*p)break;
-    }
-    if(n>=sizeof path||n<=10||memcmp(path,"/dev_bdvd/",10))return 0;
+static int disc_lookup_path(const B *path,U n,DiscFile *result_file){
+    B buf[2048];
+    if(disc_fd<0||n<=10||memcmp(path,"/dev_bdvd/",10))return 0;
     if(!sector_read(buf,32768,2048)||memcmp(buf,"\1CD001\1",7)||buf[128]||buf[129]!=8)return 0;
     L off=(L)little(buf+158)*2048;
     U len=little(buf+166),depth=0;
@@ -45,6 +38,18 @@ static int disc_lookup(L addr,DiscFile *result_file){
         i=end+1;
     }
     return 0;
+}
+static int disc_lookup(L addr,DiscFile *result_file){
+    B path[1024];
+    if(disc_fd<0||!addr)return 0;
+    U n=0;
+    for(;n<sizeof path;n++){
+        B *p=ppe_data(&image,addr+n,1);
+        if(!p)return 0;
+        path[n]=*p;if(!*p)break;
+    }
+    if(n>=sizeof path)return 0;
+    return disc_lookup_path(path,n,result_file);
 }
 static int disc_call(U op,L *g){
     DiscFile match,*f=&match;

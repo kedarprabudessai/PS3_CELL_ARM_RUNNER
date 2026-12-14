@@ -14,7 +14,7 @@ Tested on a Zenfone Max Pro M1 with a Snapdragon 636 and Adreno 509.
 |---|---|---|
 | [Basicwater · Cell Lab Flight](dusk/external/STARTUP.md#basicwater-on-android) | Open Sea loaded, the aircraft and instruments rendered at 720p, and touch increased throttle from 0% to 10%. About 3 FPS in chase view. | Software rasterization, approximate scenery and lighting, no sound. A complete flight remains unverified. |
 | [Ping Pong · Cell Lab Frame](dusk/external/STARTUP.md#continuous-ping-pong-on-android) | A full bot match reached 0–11 and returned to the menu. The optimized match ran around 45–60 FPS in sampled intervals. | Direct framebuffer output and one virtual controller. |
-| [Retail startup diagnostic](dusk/external/STARTUP.md#retail-startup-on-arm64) | A locally supplied GTA V executable reached a network module load request. | No commercial game frame or gameplay. |
+| [Retail startup diagnostic](dusk/external/STARTUP.md#retail-startup-on-arm64) | San Andreas (`BLES02219`) with a local ELF and ISO renders 1,381+ frames on the Zenfone (Rockstar Games and Rockstar North intro logos, up to ~56 FPS). | Post-intro non-YUV RSX 2D/3D draws (loading screens, menus, gameplay) and audio remain unimplemented. |
 
 The games exercise different rendering paths. Their frame rates cannot predict performance on other titles. The repository contains no third-party game executables. Supply trusted developer builds locally using the [launch guide](DEVELOPMENT.md#4-launch-a-trusted-guest).
 

@@ -11,6 +11,19 @@ static void heap_init(void){
     heap_start=(end+PAGE-1)/PAGE;
     __builtin_memset(pages,0,sizeof pages);
 }
+static L alloc_pages(L p,U alignment){
+    if(!alignment||!p||p>sizeof mainmem||p%(alignment*PAGE))return 0;
+    U count=p/PAGE,i=(heap_start+alignment-1)/alignment*alignment;
+    for(;i+count<=PAGES;i+=alignment){
+        U j=0;
+        while(j<count&&!pages[i+j])j++;
+        if(j==count)break;
+    }
+    if(i+count>PAGES)return 0;
+    for(U j=0;j<count;j++)pages[i+j]=j?0xffff:count;
+    __builtin_memset(mainmem+i*PAGE,0,p);
+    return (L)i*PAGE;
+}
 static int memory_call(L *g){
     L p=g[3];
     if(g[11]==352){
@@ -21,17 +34,10 @@ static int memory_call(L *g){
         put(mainmem+p+4,free_pages*PAGE);
     }else if(g[11]==348){
         U alignment=g[4]==0x200?1:g[4]==0x400?16:0;
-        if(!alignment||!p||p>sizeof mainmem||p%(alignment*PAGE)||g[5]>sizeof mainmem-4)return -1;
-        U count=p/PAGE,i=(heap_start+alignment-1)/alignment*alignment;
-        for(;i+count<=PAGES;i+=alignment){
-            U j=0;
-            while(j<count&&!pages[i+j])j++;
-            if(j==count)break;
-        }
-        if(i+count>PAGES)return -1;
-        for(U j=0;j<count;j++)pages[i+j]=j?0xffff:count;
-        __builtin_memset(mainmem+i*PAGE,0,p);
-        put(mainmem+g[5],i*PAGE);
+        if(g[5]>sizeof mainmem-4)return -1;
+        L base=alloc_pages(p,alignment);
+        if(!base)return -1;
+        put(mainmem+g[5],base);
     }else{
         if(p%PAGE||p>=sizeof mainmem)return -1;
         U index=p/PAGE,count=pages[index];

@@ -52,7 +52,8 @@ JNIEXPORT jstring JNICALL Java_org_cellarmlab_player_Player_step(JNIEnv *env,jcl
         if(!accepted)return message(env,"Cannot load this executable. Only supported big-endian PowerPC64 ELF and unencrypted developer SELF layouts can run.");
         launched=1;
         ok=probe();fault=last_fault;
-    }else ok=ppe_resume(&image,0,0,startup_call,&fault,&initial);
+    }else ok=image.prx_size?run_ppu_threads(&initial,&fault):ppe_resume(&image,0,0,startup_call,&fault,&initial);
+    if(ok==3)return 0;
     if(ok!=2||!flipped)return result(env,ok,fault);
     if(!window)return message(env,"Display disconnected.");
     Screen buf={0};
@@ -67,6 +68,7 @@ JNIEXPORT jstring JNICALL Java_org_cellarmlab_player_Player_step(JNIEnv *env,jcl
             }
         }
     }
+    flipped=0;
     if(ANativeWindow_unlockAndPost(window)||!valid)return message(env,"Frame presentation failed.");
     return 0;
 }

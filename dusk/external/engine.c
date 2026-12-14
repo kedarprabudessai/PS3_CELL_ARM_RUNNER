@@ -66,11 +66,12 @@ static int os(L *g){
     if(g[11]==337)return search_map(g);
 #endif
     switch(g[11]){
-    case 43: // Yield, only the main thread is runnable.
-        g[3]=0;return 0;
+    case 41:return 1;
+    case 43:case 141:
+        g[3]=0;return image.prx_size?2:0;
     case 47:case 48:{
         static U priority=1000;
-        if(g[3]!=0x1000001)return -1;
+        if(g[3]<0x1000001||g[3]>=0x1000011)return -1;
         if(g[11]==47){
             if(g[4]>3071)return -1;
             priority=g[4];
@@ -140,7 +141,7 @@ int probe(void){
         if(!init_args(&initial)){printf("PRX startup rejected\n");return 0;}
         printf("startup entry=%lx toc=%lx stack=%lx\n",image.start,image.toc,initial.regs[1]);
     }
-    int ok=ppe_resume(&image,0,0,image.prx_size?startup_call:os,&fault,&initial);
+    int ok=image.prx_size?run_ppu_threads(&initial,&fault):ppe_resume(&image,0,0,os,&fault,&initial);
 #ifdef LIBRARY_APP
     last_fault=fault;
 #endif
