@@ -36,7 +36,7 @@ static int ppe_resume(const PpeImage *im, uint64_t arg, void (*svc)(uint64_t),
     unsigned local_ca=0,*ca=ctx?&ctx->carry:&local_ca;
     unsigned local_cr[8]={0},*cr=ctx?ctx->cr:local_cr;
     uint64_t low=0,high=0;
-    for (unsigned step=0;step<(im->extra?100000000u:100000u);step++) {
+    for (unsigned step=0;step<((im->extra||im->prx_size)?100000000u:100000u);step++) {
         if (fault) *fault=ip;
         if (ip<low || ip>=high || ip%4) {
             if (!ppe_can_fetch(im,ip)) return 0;
@@ -99,6 +99,7 @@ static int ppe_resume(const PpeImage *im, uint64_t arg, void (*svc)(uint64_t),
                 case 21:v=x+y;break;
                 case 25:v=x*z;break;
                 case 28:v=x*z-y;break;
+                case 30:v=y-x*z;break;
                 case 31:v=-(x*z+y);break;
                 case 22:{float s=y;asm("fsqrt %s0,%s1":"=w"(s):"w"(s));v=s;break;}
                 case 29:v=x*z+y;break;
@@ -113,6 +114,12 @@ static int ppe_resume(const PpeImage *im, uint64_t arg, void (*svc)(uint64_t),
             case 18:fp[t]=fp_bits(x/y);break;
             case 29:fp[t]=fp_bits(x*z+y);break;
             case 28:fp[t]=fp_bits(x*z-y);break;
+            case 26:case 22:{ // approximate frsqrte with ARM64 double precision
+                double root;asm("fsqrt %d0,%d1":"=w"(root):"w"(y));
+                fp[t]=fp_bits((w>>1&1023)==26?1.0/root:root);break;
+            }
+            case 30:fp[t]=fp_bits(y-x*z);break;
+            case 31:fp[t]=fp_bits(-(x*z+y));break;
             case 264:fp[t]=fp[b]&0x7fffffffffffffffULL;break;
             case 12:fp[t]=fp_bits((float)y);break;
             case 15:if(!(y>=-2147483648.&&y<2147483648.))return 0;
@@ -180,6 +187,21 @@ static int ppe_resume(const PpeImage *im, uint64_t arg, void (*svc)(uint64_t),
                 g[t]=y-x-!cin;*ca=y>x||(cin&&y==x);break;
             }
             switch(w&2047){
+            case 556:case 492:break; // dcbt and dcbtst prefetch hints
+            case 16:case 17: // subfc
+            case 20:case 21: // addc
+            case 276:case 277:{ // adde
+                uint64_t x=g[a],y=g[b];
+                unsigned code=w&2046;
+                if(code==16){g[t]=y-x;*ca=y>=x;}
+                else{
+                    uint64_t sum=x+y;
+                    g[t]=sum+(code==276&&*ca);
+                    *ca=sum<x||g[t]<sum;
+                }
+                if(w&1){eq=!g[t];cr[0]=eq?2:(g[t]>>63)?8:4;}
+                break;
+            }
             case 116:g[a]=g[t]?__builtin_clzll(g[t]):64;break;
             case 48:case 1072:{
                 unsigned sh=g[b]&63;uint32_t x=g[t];
@@ -199,10 +221,10 @@ static int ppe_resume(const PpeImage *im, uint64_t arg, void (*svc)(uint64_t),
             case 1198:{uint8_t *p=ppe_data(im,base+g[b],8);if(!p)return 0;fp[t]=be64(p);break;}
             case 110:{if(!a||a==t)return 0;uint64_t at=base+g[b];
                 uint8_t *p=ppe_data(im,at,4);if(!p)return 0;g[t]=be32(p);g[a]=at;break;}
-            case 46:case 302:case 174:case 1966:{
+            case 430:case 46:case 302:case 174:case 1966:{
                 unsigned xo=w&2047;
-                uint8_t *p=ppe_data(im,base+g[b],xo==174?1:4);if(!p)return 0;
-                if(xo==174)g[t]=*p;
+                uint8_t *p=ppe_data(im,base+g[b],(xo==174||xo==430)?1:4);if(!p)return 0;
+                if(xo==430)*p=g[t];else if(xo==174)g[t]=*p;
                 else if(xo==46)g[t]=be32(p);
                 else for(unsigned j=0;j<4;j++)p[j]=(xo==1966?fp[t]:g[t])>>(24-j*8);
                 break;

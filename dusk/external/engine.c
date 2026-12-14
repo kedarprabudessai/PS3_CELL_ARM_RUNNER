@@ -48,13 +48,39 @@ int enable_cache(int request){
     return fast;
 }
 #include "memory_service.h"
+#ifdef LIBRARY_APP
+#include "launcher/disc.h"
+static char terminal[256];
+static U terminal_len;
+static L last_svc;
+#endif
 static int os(L *g){
+#ifdef LIBRARY_APP
+    last_svc=g[11];
+    if(disc_fd>=0&&(g[11]==801||g[11]==802||g[11]==804||g[11]==808||
+        (g[11]==809&&g[3]>2)||g[11]==818))return disc_call(g[11],g);
+#endif
 #ifdef HOMEBREW_HIGH
     printf("svc %lu args %lx %lx %lx %lx %lx\n",g[11],g[3],g[4],g[5],g[6],g[7]);
     if(g[11]==330)return reserve_address(g);
     if(g[11]==337)return search_map(g);
 #endif
     switch(g[11]){
+    case 43: // Yield, only the main thread is runnable.
+        g[3]=0;return 0;
+    case 47:case 48:{
+        static U priority=1000;
+        if(g[3]!=0x1000001)return -1;
+        if(g[11]==47){
+            if(g[4]>3071)return -1;
+            priority=g[4];
+        }else{
+            B *dst=ppe_data(&image,g[4],4);
+            if(!dst||!g[4]||(g[4]&3))return -1;
+            put(dst,priority);
+        }
+        g[3]=0;return 0;
+    }
     case 809: { // fstat, console character device
         B *st=ppe_data(&image,g[4],52);if(!st||g[3]>2)return -1;
         __builtin_memset(st,0,52);put(st,0020666);put(st+48,4096);g[3]=0;return 0;
@@ -68,7 +94,14 @@ static int os(L *g){
         L p=g[4],n=g[5],written=g[6];
         B *src=ppe_data(&image,p,n<=1024?n:1);
         if(g[3]>15||n>1024||!src||written>sizeof mainmem-4)return -1;
+#ifdef LIBRARY_APP
+        for(L i=0;i<n&&terminal_len+1<sizeof terminal;i++){
+            B c=src[i];
+            terminal[terminal_len++]=(c==10||(c>=32&&c<127))?c:'?';
+        }
+#else
         if(write(1,src,n)!=(long)n)return -1;
+#endif
         put(mainmem+written,n);g[3]=0;break;
     }
     default:printf("unsupported syscall %lu\n",g[11]);return -1;
@@ -92,6 +125,9 @@ int read_guest(int descriptor){
 }
 #include "retail.h"
 static PpeContext initial;
+#ifdef LIBRARY_APP
+static L last_fault;
+#endif
 int probe(void){
     heap_init();
     L fault=0;
@@ -105,6 +141,9 @@ int probe(void){
         printf("startup entry=%lx toc=%lx stack=%lx\n",image.start,image.toc,initial.regs[1]);
     }
     int ok=ppe_resume(&image,0,0,image.prx_size?startup_call:os,&fault,&initial);
+#ifdef LIBRARY_APP
+    last_fault=fault;
+#endif
 #ifdef PAD_SMOKE_TEST
     // Alternate confirmation and release, then hold Up during the rally.
     for(int i=1;ok==2&&i<2600;i++){
@@ -134,4 +173,7 @@ U guest_frame(U phase,U mode,void *out,L capacity,int verify){
 }
 #ifdef FRAME_ACTIVITY
 #include "frame.h"
+#endif
+#ifdef LIBRARY_APP
+#include "launcher/native.h"
 #endif

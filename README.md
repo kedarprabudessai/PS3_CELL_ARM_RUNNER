@@ -4,6 +4,8 @@ Cell ARM Lab is an experimental PS3 runtime for ARM64 Android. It interprets Pow
 
 **[Developer setup and handoff](DEVELOPMENT.md)** · [Device tests](dusk/external/STARTUP.md) · [Roadmap](ROADMAP.md)
 
+**[Android player and build instructions](dusk/external/launcher/README.md)** · Import trusted homebrew, launch either tested game and run a built-in PowerPC self-test from one APK. Retail games remain unsupported.
+
 ## What runs today
 
 Tested on a Zenfone Max Pro M1 with a Snapdragon 636 and Adreno 509.
