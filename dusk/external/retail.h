@@ -1,3 +1,4 @@
+#include "modules.h"
 #ifdef HOMEBREW_HIGH
 #include "gcm.h"
 #endif
@@ -65,11 +66,7 @@ static int startup_call(L *g){
 #endif
     if(!memcmp(name,"cellSysmodule",14)){
         printf("module request=0x%lx\n",g[3]);
-        // No optional NET module has been loaded in this single-process probe.
-        if(nid==0x5a59e258&&g[3]==0){
-            g[3]=0x80012003u; // CELL_SYSMODULE_ERROR_UNLOADED
-            return 0;
-        }
+        return module_call(nid,g+3);
     }
     if(nid==0x744680a2&&!memcmp(name,"sysPrxForUser",14)){
         if(g[4]!=image.tls||g[5]!=image.tls_file||g[6]!=image.tls_mem||

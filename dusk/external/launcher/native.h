@@ -30,13 +30,14 @@ static jstring result(JNIEnv *env,int ok,L fault){
             for(U j=0;j<64&&imports[i].name[j];j++){
                 B symbol=imports[i].name[j];name[j]=(symbol>=32&&symbol<127)?symbol:'?';
             }
-            snprintf(note,sizeof note,"Unsupported call or arguments\n%s  -  %08x\nPC %08lx",name,imports[i].nid,fault);
+            snprintf(note,sizeof note,"Unsupported call or arguments\n%s  -  %08x\nPC %08lx · %lu ops",name,imports[i].nid,fault,(L)initial.retired);
         }else if(word==0x44000002)snprintf(note,sizeof note,"Unsupported system call or arguments: %lu\nPC %08lx",last_svc,fault);
         else snprintf(note,sizeof note,"Execution stopped\nPC %08lx   Instruction %08x\n%lu operations",fault,word,(L)initial.retired);
     }
     return message(env,note);
 }
-JNIEXPORT jstring JNICALL Java_org_cellarmlab_player_Player_step(JNIEnv *env,jclass cls,jobject data,jint input){
+JNIEXPORT jstring JNICALL Java_org_cellarmlab_player_Player_step(JNIEnv *env,jclass cls,jobject data,jint input,jint fd){
+    disc_fd=fd;
     buttons=input;
     int ok;L fault=0;
     if(!launched){

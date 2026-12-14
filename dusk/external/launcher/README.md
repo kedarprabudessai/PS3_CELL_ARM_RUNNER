@@ -1,4 +1,4 @@
-# Cell ARM Lab for Android · 0.1.0
+# Cell ARM Lab for Android · 0.2.0
 
 One ARM64 Android app can import and run multiple trusted homebrew programs. It uses the project's PowerPC64 interpreter and a limited software renderer. It includes a PowerPC self-test. Supply games separately.
 
@@ -13,16 +13,22 @@ Only import code you trust. The guest runs in a separate process under the same 
 | Input | What the importer reads |
 |---|---|
 | ELF, SELF or EBOOT.BIN | Big-endian PowerPC64 ELF or unencrypted developer SELF, smaller than 32 MiB |
-| Local ISO 9660 | Only `PS3_GAME/USRDIR/EBOOT.BIN` on a readable 2048-byte sector image |
+| Local ISO 9660 | Copies `PS3_GAME/USRDIR/EBOOT.BIN` and keeps read access to the selected local ISO with 2048-byte sectors |
 | ZIP | First matching executable or ISO. A nested ISO must allow forward reads within a 256 MiB seek limit. If this fails, select the extracted ISO directly. |
 
-Import success establishes file format only. There is no mounted game filesystem, firmware installation, PKG support, protected executable support or audio. Many instructions, system services and graphics operations are missing. The launcher cannot run GTA V or Call of Duty Ghosts.
+Import success establishes file format only. ZIP imports copy only the executable. Direct ISOs support limited read-only access under `/dev_bdvd/`. Keep the original ISO in place. Reimporting an ISO with the same executable switches the linked disc. There is no firmware installation, PKG support, protected executable support or audio. Many instructions, system services and graphics operations are missing. The launcher cannot run GTA V or Call of Duty Ghosts.
 
 ## Verified on the Zenfone Max Pro M1
 
 - **Ping Pong** reached a 0–11 bot result. Tap the right side to select Başlat and Bota Karşı. Hold upper or lower left to move.
 - **Basicwater** rendered the aircraft and instruments. Holding upper right increased throttle to 12%. Lower right reduces it. The player measured 30 frames in 9.768 seconds, about 3 FPS. The guest HUD displays simulated timing. Scenery is approximate and a full flight remains untested.
 - The built-in program in [hello.s](../hello.s) printed `ARM PASS`. The local protected GTA V EBOOT was rejected by the host importer test.
+
+## Disc test and retail status
+
+Run `python3 launcher/tests/disc.py` from `dusk/external` with the cross tools configured. Import `build/DiscTest.iso` on the phone. The fixture checks PowerPC carry arithmetic and opens, seeks, reads and closes a second file using LV2 calls. Expect `DISC PASS` and zero graphics frames. The fixture passed on the Zenfone. [Disc reader](disc.h) also handles file stat. It handles single extents only and does not implement general cellFs library imports or writes.
+
+A separate ARM64 diagnostic run with a locally extracted GTA V ELF stopped after 3,652 instructions at cellSpurs import 0x95180230. The new module table models load state, not the underlying services. Thread priority is tracked for the main thread only. No commercial game rendered a frame.
 
 ## Build and verify
 

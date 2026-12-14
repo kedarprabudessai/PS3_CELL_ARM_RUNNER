@@ -180,6 +180,20 @@ static int ppe_resume(const PpeImage *im, uint64_t arg, void (*svc)(uint64_t),
                 g[t]=y-x-!cin;*ca=y>x||(cin&&y==x);break;
             }
             switch(w&2047){
+            case 16:case 17: // subfc
+            case 20:case 21: // addc
+            case 276:case 277:{ // adde
+                uint64_t x=g[a],y=g[b];
+                unsigned code=w&2046;
+                if(code==16){g[t]=y-x;*ca=y>=x;}
+                else{
+                    uint64_t sum=x+y;
+                    g[t]=sum+(code==276&&*ca);
+                    *ca=sum<x||g[t]<sum;
+                }
+                if(w&1){eq=!g[t];cr[0]=eq?2:(g[t]>>63)?8:4;}
+                break;
+            }
             case 116:g[a]=g[t]?__builtin_clzll(g[t]):64;break;
             case 48:case 1072:{
                 unsigned sh=g[b]&63;uint32_t x=g[t];

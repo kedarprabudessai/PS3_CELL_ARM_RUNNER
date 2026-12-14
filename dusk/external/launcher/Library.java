@@ -68,7 +68,7 @@ public final class Library extends Activity {
             for(File guest:all)card(guest);
         }
         add(action("Run PowerPC self-test",BLUE,CARD,v->launch("diagnostic","PowerPC self-test",false)),24);
-        add(text("Executable limit: under 32 MiB. No firmware, encrypted titles or full disc mounting. Only load files you trust.",13,MUTED,false),24);
+        add(text("Executable limit: under 32 MiB. Local ISO files must stay available. No encrypted titles or firmware. Only load files you trust.",13,MUTED,false),24);
     }
     private void card(File file){
         String key=file.getName().substring(0,64);
@@ -90,18 +90,27 @@ public final class Library extends Activity {
     }
     private void launch(String key,String name,boolean flight){
         if(busy)return;
-        startActivity(new Intent(this,Player.class).putExtra("key",key).putExtra("name",name).putExtra("flight",flight));
+        startActivity(new Intent(this,Player.class).putExtra("key",key).putExtra("name",name).putExtra("flight",flight).putExtra("disc",names.getString("disc-"+key,null)));
     }
     private void details(File file,String title,String key){
         new AlertDialog.Builder(this).setTitle(title).setMessage("Local copy • "+names.getString(key,"")+"\n\nSHA-256\n"+key+"\n\nRemoving this copy leaves your original file untouched.")
           .setPositiveButton("Close",null).setNeutralButton("Remove copy",(d,w)->{
-              if(file.delete())names.edit().remove(key).apply();
+              if(file.delete()){
+                  String uri=names.getString("disc-"+key,null);
+                  names.edit().remove(key).remove("disc-"+key).apply();
+                  if(uri!=null)release(uri);
+              }
               render();
           }).show();
     }
+    private void release(String uri){
+        if(names.getAll().containsValue(uri))return;
+        try{getContentResolver().releasePersistableUriPermission(Uri.parse(uri),Intent.FLAG_GRANT_READ_URI_PERMISSION);}
+        catch(SecurityException ignored){}
+    }
     private void help(){
         new AlertDialog.Builder(this).setTitle("Using Cell ARM Lab").setMessage(
-         "Import a trusted .self, .elf or EBOOT.BIN. ZIP reads the first matching executable or a forward-readable ISO. A local ISO 9660 image can supply PS3_GAME/USRDIR/EBOOT.BIN. External assets and PKG installers are unsupported.\n\nPing Pong: hold the upper or lower left to move. Tap right for Cross. Top right is Circle. Select Başlat, then Bota Karşı.\n\nBasicwater: upper and lower right change throttle. The middle controls pitch. Hold the far left or the strip right of center to roll. Scenery is approximate and audio is off.\n\nPress Back while playing to pause or return to your library. The self-test runs a small PowerPC program and should print ARM PASS.").setPositiveButton("Done",null).show();
+         "Import a trusted .self, .elf or EBOOT.BIN. ZIP reads the first matching executable or a forward-readable ISO. A local ISO 9660 image can supply PS3_GAME/USRDIR/EBOOT.BIN. Direct ISO imports support limited read-only disc access. ZIP imports copy only the executable. PKG installers are unsupported.\n\nPing Pong: hold the upper or lower left to move. Tap right for Cross. Top right is Circle. Select Başlat, then Bota Karşı.\n\nBasicwater: upper and lower right change throttle. The middle controls pitch. Hold the far left or the strip right of center to roll. Scenery is approximate and audio is off.\n\nPress Back while playing to pause or return to your library. The self-test runs a small PowerPC program and should print ARM PASS.").setPositiveButton("Done",null).show();
     }
     private void choose(){
         Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE);
@@ -132,7 +141,15 @@ public final class Library extends Activity {
                         key=GuestFile.copy(stream,name,tmp);
                     }
                     File guest=new File(getFilesDir(),key+".guest");
-                    if(guest.exists())errors.append(name+" is already in your library.\n");
+                    if(name.toLowerCase(Locale.ROOT).endsWith(".iso")){
+                        String old=names.getString("disc-"+key,null);
+                        getContentResolver().takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        if(!guest.exists()&&!tmp.renameTo(guest)){
+                            release(uri.toString());throw new IOException("Cannot save executable.");
+                        }
+                        names.edit().putString(key,name).putString("disc-"+key,uri.toString()).apply();
+                        if(old!=null&&!old.equals(uri.toString()))release(old);
+                    }else if(guest.exists())errors.append(name+" is already in your library.\n");
                     else{
                         GuestFile.require(tmp.renameTo(guest),"Cannot save this copy.");
                         names.edit().putString(key,name).apply();

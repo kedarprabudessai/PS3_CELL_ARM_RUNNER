@@ -15,7 +15,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class Player extends Activity implements SurfaceHolder.Callback {
     static {System.loadLibrary("cell");}
     private static native String attach(Surface surface);
-    private static native String step(ByteBuffer first,int input);
+    private static native String step(ByteBuffer first,int input,int fd);
+    private ParcelFileDescriptor disc;
     private final HandlerThread emulation=new HandlerThread("ARM64 guest");
     private Handler worker;
     private boolean diagnostic,flight,stopped,started,connected,foreground;
@@ -136,9 +137,14 @@ public final class Player extends Activity implements SurfaceHolder.Callback {
                         FileChannel c=stream.getChannel();
                         data=c.map(FileChannel.MapMode.READ_ONLY,0,c.size());
                     }
+                    String uri=getIntent().getStringExtra("disc");
+                    if(uri!=null){
+                        disc=getContentResolver().openFileDescriptor(android.net.Uri.parse(uri),"r");
+                        if(disc==null){report("Disc unavailable. Import the ISO again.");return;}
+                    }
                     started=true;
                 }
-                String error=step(data,held|keys|edges.getAndSet(0));
+                String error=step(data,held|keys|edges.getAndSet(0),disc==null?-1:disc.getFd());
                 if(error!=null){report(error);return;}
                 long now=SystemClock.uptimeMillis();
                 if(frames++==0){
@@ -150,7 +156,7 @@ public final class Player extends Activity implements SurfaceHolder.Callback {
                     Log.i("CellPlayer","Frames "+frames+", ms per 30: "+(now-epoch));epoch=now;
                 }
                 if(!paused)worker.postAtTime(this,Math.max(now,begin+16));
-            }catch(Exception e){report("Cannot open the saved game. Try importing it again.");}
+            }catch(Exception e){report("Cannot open the game or disc. Restore the file or import it again.");}
         }
     };
     public void surfaceCreated(SurfaceHolder holder){

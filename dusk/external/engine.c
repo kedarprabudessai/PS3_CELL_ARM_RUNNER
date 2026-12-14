@@ -49,6 +49,7 @@ int enable_cache(int request){
 }
 #include "memory_service.h"
 #ifdef LIBRARY_APP
+#include "launcher/disc.h"
 static char terminal[256];
 static U terminal_len;
 static L last_svc;
@@ -56,6 +57,8 @@ static L last_svc;
 static int os(L *g){
 #ifdef LIBRARY_APP
     last_svc=g[11];
+    if(disc_fd>=0&&(g[11]==801||g[11]==802||g[11]==804||g[11]==808||
+        (g[11]==809&&g[3]>2)||g[11]==818))return disc_call(g[11],g);
 #endif
 #ifdef HOMEBREW_HIGH
     printf("svc %lu args %lx %lx %lx %lx %lx\n",g[11],g[3],g[4],g[5],g[6],g[7]);
@@ -63,6 +66,21 @@ static int os(L *g){
     if(g[11]==337)return search_map(g);
 #endif
     switch(g[11]){
+    case 43: // Yield, only the main thread is runnable.
+        g[3]=0;return 0;
+    case 47:case 48:{
+        static U priority=1000;
+        if(g[3]!=0x1000001)return -1;
+        if(g[11]==47){
+            if(g[4]>3071)return -1;
+            priority=g[4];
+        }else{
+            B *dst=ppe_data(&image,g[4],4);
+            if(!dst||!g[4]||(g[4]&3))return -1;
+            put(dst,priority);
+        }
+        g[3]=0;return 0;
+    }
     case 809: { // fstat, console character device
         B *st=ppe_data(&image,g[4],52);if(!st||g[3]>2)return -1;
         __builtin_memset(st,0,52);put(st,0020666);put(st+48,4096);g[3]=0;return 0;
