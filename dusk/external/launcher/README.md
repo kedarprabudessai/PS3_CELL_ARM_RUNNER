@@ -1,6 +1,12 @@
-# Cell ARM Lab for Android · 0.2.0
+# Cell ARM Lab for Android · 0.3.0
 
 One ARM64 Android app can import and run multiple trusted homebrew programs. It uses the project's PowerPC64 interpreter and a limited software renderer. It includes a PowerPC self-test. Supply games separately.
+
+## Retail startup tests
+
+Select exactly one local ISO and its separately prepared trusted big-endian PowerPC64 ELF together in **Import game**. The picker pairs these automatically and checks the embedded ELF header and program table against the supplied ELF. This check does not authenticate machine code. The app copies the ELF into private storage and keeps a read grant for the ISO. Keep the original ISO available. Direct protected SELF decoding is unsupported.
+
+On the Zenfone, San Andreas BLES02219 with a locally prepared ELF reached 1,209,283 instructions before stopping at cellSysutil 4692ab35, PC 10c0030c. Zero frames appeared. The next task is to identify this service and test its arguments and return behavior independently. PRX startup now has a 100 million instruction limit per dispatch. Reciprocal square root uses an approximation. Exit callbacks are recorded only.
 
 ## Play
 

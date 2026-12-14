@@ -77,14 +77,14 @@ public final class Library extends Activity {
         LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(18),dp(14),dp(18),dp(14));card.setBackground(box(CARD,18));
         LinearLayout header=row();
-        header.addView(text(flight?"FLIGHT SIMULATOR":pong?"TABLE TENNIS":"UNTESTED EXECUTABLE",12,flight?BLUE:pong?MINT:0xffffc77f,true),new LinearLayout.LayoutParams(0,-2,1));
+        header.addView(text(flight?"FLIGHT SIMULATOR":pong?"TABLE TENNIS":names.contains("disc-"+key)?"DISC  /  STARTUP TEST":"UNTESTED EXECUTABLE",12,flight?BLUE:pong?MINT:0xffffc77f,true),new LinearLayout.LayoutParams(0,-2,1));
         TextView more=action("•••",MUTED,CARD,v->details(file,name,key));
         more.setContentDescription("Details for "+name);header.addView(more);card.addView(header);
         LinearLayout body=row(),details=new LinearLayout(this);details.setOrientation(LinearLayout.VERTICAL);
         details.addView(text(name,22,INK,true));
         details.addView(text(String.format(Locale.ROOT,"%.2f MiB   ·   %s",file.length()/1048576.,flight?"3D preview":pong?"Single player":"Compatibility unknown"),13,MUTED,false));
         body.addView(details,new LinearLayout.LayoutParams(0,-2,1));
-        TextView play=action("▶  Play",BG,flight?BLUE:MINT,v->launch(key,name,flight));
+        TextView play=action(!flight&&!pong?"Test":"▶  Play",BG,flight?BLUE:MINT,v->launch(key,name,flight));
         play.setContentDescription("Play "+name);body.addView(play);card.addView(body);
         card.setPadding(dp(18),dp(3),dp(14),dp(20));add(card,12);
     }
@@ -110,7 +110,13 @@ public final class Library extends Activity {
     }
     private void help(){
         new AlertDialog.Builder(this).setTitle("Using Cell ARM Lab").setMessage(
-         "Import a trusted .self, .elf or EBOOT.BIN. ZIP reads the first matching executable or a forward-readable ISO. A local ISO 9660 image can supply PS3_GAME/USRDIR/EBOOT.BIN. Direct ISO imports support limited read-only disc access. ZIP imports copy only the executable. PKG installers are unsupported.\n\nPing Pong: hold the upper or lower left to move. Tap right for Cross. Top right is Circle. Select Başlat, then Bota Karşı.\n\nBasicwater: upper and lower right change throttle. The middle controls pitch. Hold the far left or the strip right of center to roll. Scenery is approximate and audio is off.\n\nPress Back while playing to pause or return to your library. The self-test runs a small PowerPC program and should print ARM PASS.").setPositiveButton("Done",null).show();
+         "For a protected disc, select exactly two files together, the ISO and a trusted matching ELF. Matching headers do not verify code or guarantee gameplay.\n\nImport a trusted .self, .elf or EBOOT.BIN. ZIP reads the first matching executable or a forward-readable ISO. A local ISO 9660 image can supply PS3_GAME/USRDIR/EBOOT.BIN. Direct ISO imports support limited read-only disc access. ZIP imports copy only the executable. PKG installers are unsupported.\n\nPing Pong: hold the upper or lower left to move. Tap right for Cross. Top right is Circle. Select Başlat, then Bota Karşı.\n\nBasicwater: upper and lower right change throttle. The middle controls pitch. Hold the far left or the strip right of center to roll. Scenery is approximate and audio is off.\n\nPress Back while playing to pause or return to your library. The self-test runs a small PowerPC program and should print ARM PASS.").setPositiveButton("Done",null).show();
+    }
+    private String displayName(Uri uri){
+        try(Cursor c=getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){
+            if(c!=null&&c.moveToFirst()&&!c.isNull(0))return c.getString(0);
+        }catch(RuntimeException ignored){}
+        return "Selected file";
     }
     private void choose(){
         Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE);
@@ -128,6 +134,16 @@ public final class Library extends Activity {
         busy=true;render();
         new Thread(()->{
             StringBuilder errors=new StringBuilder();
+            Uri companion=null;
+            if(list.size()==2){
+                Uri iso=null,elf=null;
+                for(Uri u:list){
+                    String filename=displayName(u).toLowerCase(Locale.ROOT);
+                    if(filename.endsWith(".iso"))iso=u;
+                    if(filename.endsWith(".elf"))elf=u;
+                }
+                if(iso!=null&&elf!=null){list.remove(elf);companion=elf;}
+            }
             for(Uri uri:list){
                 File tmp=null;String name="Selected file";
                 try{
@@ -138,7 +154,12 @@ public final class Library extends Activity {
                     String key;
                     try(ParcelFileDescriptor p=getContentResolver().openFileDescriptor(uri,"r");
                         FileInputStream stream=new ParcelFileDescriptor.AutoCloseInputStream(p)){
-                        key=GuestFile.copy(stream,name,tmp);
+                        if(companion==null)key=GuestFile.copy(stream,name,tmp);
+                        else try(ParcelFileDescriptor q=getContentResolver().openFileDescriptor(companion,"r");
+                                 FileInputStream program=new ParcelFileDescriptor.AutoCloseInputStream(q)){
+                            key=GuestFile.pair(stream,program,tmp);
+                            name=displayName(companion).replaceFirst("(?i)\\.elf$","")+".iso";
+                        }
                     }
                     File guest=new File(getFilesDir(),key+".guest");
                     if(name.toLowerCase(Locale.ROOT).endsWith(".iso")){

@@ -97,6 +97,12 @@ static int startup_call(L *g){
             return mapper_call(g,nid);
         }
 #endif
+        if(nid==0x2c847572||nid==0x96328741){
+            // Record the first callback per exit type. Process replacement remains unsupported.
+            static U callback[2];U which=nid==0x96328741;
+            if(!callback[which])callback[which]=g[3];
+            return 0;
+        }
         if(nid==0x350d454e){
             if(g[3]>sizeof mainmem-8)return -1;
             store64(g[3],0x1000001);g[3]=0;return 0;

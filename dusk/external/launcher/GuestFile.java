@@ -102,6 +102,27 @@ final class GuestFile {
         }
         throw new IOException("No supported executable in this ZIP.");
     }
+    // Check the embedded ELF and program table before pairing external code.
+    // Layout equality cannot authenticate the contents. Use trusted inputs only.
+    static String pair(FileInputStream isoFile,FileInputStream program,File tmp)throws Exception{
+        String key=copy(program,"program.elf",tmp);
+        try(InputStream in=iso(isoFile);RandomAccessFile elf=new RandomAccessFile(tmp,"r")){
+            java.nio.ByteBuffer h=java.nio.ByteBuffer.wrap(read(in,112));
+            require(h.getInt(0)==0x53434500,"Expected a SELF in the selected disc.");
+            long eh=h.getLong(48),ph=h.getLong(56);
+            require(eh>=112&&eh<=1048576&&ph>=eh+64&&ph<=1048576,"Unsupported SELF layout.");
+            read(in,(int)eh-112);
+            byte[] header=read(in,64),other=new byte[64];
+            elf.readFully(other);
+            require(java.util.Arrays.equals(header,other),"ELF header does not match this disc.");
+            int count=java.nio.ByteBuffer.wrap(header).getShort(56);
+            require(count>0&&count<=128,"Invalid segment count.");
+            read(in,(int)(ph-eh-64));
+            other=new byte[count*56];elf.readFully(other);
+            require(java.util.Arrays.equals(read(in,other.length),other),"ELF segments do not match this disc.");
+        }
+        return key;
+    }
     static String copy(FileInputStream raw,String name,File tmp) throws Exception {
         MessageDigest digest=MessageDigest.getInstance("SHA-256");
         int length=0;
@@ -130,7 +151,7 @@ final class GuestFile {
                     disk.seek(meta+32L*i+8);long stored=disk.readLong();
                     disk.seek(meta+32L*i+24);
                     if(stored!=0&&disk.readLong()==1)
-                        throw new IOException("Protected PS3 executable. This player supports unencrypted homebrew only.");
+                        throw new IOException("Protected PS3 executable. Select this ISO and its matching trusted PowerPC ELF together.");
                 }
                 disk.seek(offset);magic=disk.readInt();
             }
