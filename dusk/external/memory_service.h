@@ -61,9 +61,9 @@ enum { BLOCK=1048576, SLOTS=VM_SIZE/BLOCK, FIRST_ID=0x08000001 };
 static B backing[VM_SIZE],occupied[SLOTS];
 static U objects[SLOTS],blocks[SLOTS],issued,allocated;
 static B *vm_access(L at,U n){
-    if(at<VM_BASE||at-VM_BASE>VM_SIZE-n)return 0;
+    if(n==0||n>VM_SIZE||at<VM_BASE||at-VM_BASE>VM_SIZE-n)return 0;
     U offset=at-VM_BASE;
-    if(!occupied[offset/BLOCK]||!occupied[(offset+n-1)/BLOCK])return 0;
+    for(U j=offset/BLOCK;j<=(offset+n-1)/BLOCK;j++)if(!occupied[j])return 0;
     return backing+offset;
 }
 static int mapper_call(L *g,U nid){

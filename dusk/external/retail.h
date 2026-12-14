@@ -44,6 +44,7 @@ static int startup_call(L *g){
     B *name=imports[k].name;
     printf("import %.63s %08x\n",name,nid);
 #ifdef HOMEBREW_HIGH
+    if(!memcmp(name,"cellAudio",10)&&nid==0x0b168f92){g[3]=0x80310704;return 0;} // audio unavailable
     if(!memcmp(name,"sys_io",7)){
         if(nid==0x8b72cda1&&pad_ports&&!g[3]){
             B *p=ppe_data(&image,g[4],132);if(!p)return -1;

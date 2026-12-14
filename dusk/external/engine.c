@@ -55,13 +55,20 @@ static int os(L *g){
     if(g[11]==337)return search_map(g);
 #endif
     switch(g[11]){
+    case 809: { // fstat, console character device
+        B *st=ppe_data(&image,g[4],52);if(!st||g[3]>2)return -1;
+        __builtin_memset(st,0,52);put(st,0020666);put(st+48,4096);g[3]=0;return 0;
+    }
+    case 801: // no writable guest filesystem
+        g[3]=0x80010026u; return 0;
     case 348:case 349:case 352:return memory_call(g);
     case 1:g[3]=0x1000100;break; // synthetic process ID
     case 147:g[3]=80000000;break;
     case 403:{
         L p=g[4],n=g[5],written=g[6];
-        if(g[3]>15||n>1024||p>sizeof mainmem-n||written>sizeof mainmem-4)return -1;
-        if(write(1,mainmem+p,n)!=(long)n)return -1;
+        B *src=ppe_data(&image,p,n<=1024?n:1);
+        if(g[3]>15||n>1024||!src||written>sizeof mainmem-4)return -1;
+        if(write(1,src,n)!=(long)n)return -1;
         put(mainmem+written,n);g[3]=0;break;
     }
     default:printf("unsupported syscall %lu\n",g[11]);return -1;

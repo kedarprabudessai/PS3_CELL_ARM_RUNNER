@@ -10,6 +10,24 @@ static B *graphics_access(L at,U n){
     if(at>=LOCAL&&n<=VRAM_SIZE&&at-LOCAL<=VRAM_SIZE-n)return vram+(at-LOCAL);
     return vm_access(at,n);
 }
+static int labels(void){
+    U end=get(mainmem+CTRL),at=get(mainmem+CTRL+4),target=4096;
+    if(!at)at=4096;
+    if(end>cmd_len||end<at||(end-at)%8)return 0;
+    while(at<end){
+        B *p=vm_access(io+at,8);if(!p)return 0;
+        U h=get(p),v=get(p+4);
+        if(h==0x41d6c||h==0x40064){
+            if(v>=4096||v%16)return 0;
+            target=v;
+        }else if(target>=4096)return 0;
+        else if(h==0x41d70)put(mainmem+LABEL+target,(v&0xff00ff00)|((v&255)<<16)|((v>>16)&255));
+        else if(h!=0x40068||get(mainmem+LABEL+target)!=v)return 0;
+        at+=8;
+    }
+    put(mainmem+CTRL+4,end);return 1;
+}
+#include "flight.h"
 static int gcm(L *g,U nid){
     L a=g[3],b=g[4],c=g[5],d=g[6];
     B *out;
@@ -35,7 +53,8 @@ static int gcm(L *g,U nid){
     case 0x72a577ce:g[3]=flip_status;return 0;
     case 0xa53d12ae:if(a>=8||b>VRAM_SIZE-5120*720||c!=5120||d!=1280||g[7]!=720)return -1;display[a]=b;registered|=1u<<a;break;
     case 0xdc09357e:
-        if(a!=CTX||b>=8||!(registered&(1u<<b))||get(mainmem+CTX+8)!=io+4096)return -1;
+        if(a!=CTX||b>=8||!(registered&(1u<<b)))return -1;
+        if(get(mainmem+CTX+8)!=io+4096&&!flight_draw(b))return -1;
         flipped=b+1;flip_status=0;g[3]=0;
 #ifdef PAD_SMOKE_TEST
         static U sampled;
@@ -47,9 +66,9 @@ static int gcm(L *g,U nid){
 #endif
         printf("Guest flip %lu offset=%x\n",b,display[b]);
         return 2; // yield at a completed direct framebuffer flip
-    case 0x983fb9aa:if(a!=CTX||flip_status)return -1;break;
+    case 0x983fb9aa:if(a!=CTX||flip_status)return -1;if(start_fifo>4096){put(mainmem+CTX+8,io+4096);start_fifo=4096;put(mainmem+CTRL,4096);put(mainmem+CTRL+4,4096);}break;
     case 0xa547adde:g[3]=CTRL;return 0;
-    case 0xf80196c1:if(a>=256)return -1;g[3]=LABEL+a*16;return 0;
+    case 0xf80196c1:if(a>=256||!labels())return -1;g[3]=LABEL+a*16;return 0;
     case 0xe315a0b2:
         out=ppe_data(&image,a,24);if(!out)return -1;
         put(out,LOCAL);put(out+4,io);put(out+8,VRAM_SIZE);put(out+12,io_len);
@@ -66,6 +85,7 @@ static int gcm(L *g,U nid){
 }
 static void report_fifo(void){
     if(!io)return;
+    if(flipped)return;
     U end=get(mainmem+CTX+8);
     printf("FIFO current=%x put=%x\n",end,get(mainmem+CTRL));
     if(end<io+4096||end>io+cmd_len||end%4)return;
