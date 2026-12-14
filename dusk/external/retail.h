@@ -33,6 +33,13 @@ static int retail_imports(void){
             put(mainmem+target+16,0x4e800020);
         }
     }
+    if(functions<MAX_IMPORTS){
+        U k=functions++,target=BRIDGE+32*k;
+        memcpy(imports[k].name,"cellGcmCb",10);imports[k].nid=0x63620001u;
+        put(mainmem+target,target+8);put(mainmem+target+4,0);
+        put(mainmem+target+8,0x39606000+k);put(mainmem+target+12,0x44000002);put(mainmem+target+16,0x4e800020);
+        gcm_cb_opd=target;
+    }
     printf("import table modules=%u functions=%u\n",modules,functions);
     image.segments[image.count++]=(PpeSegment){BRIDGE,0,functions*32,functions*32,5};
     return 1;
@@ -83,6 +90,29 @@ static int lv2_sem_call(L *g){
     }
     return -1;
 }
+static U audio_buf,audio_ch,audio_blk;
+static int audio_call(L *g,U nid){
+    B *p;
+    if(nid==0x0b168f92||nid==0xca5ac370||nid==0x89be28f2||nid==0x5b1e2c73||
+       nid==0x4129fe2d||nid==0x56dfe179||nid==0xdab029aa||nid==0x31211f6b){g[3]=0;return 0;}
+    if(nid==0xcd7bc431){
+        B *param=ppe_data(&image,g[3],32),*out=ppe_data(&image,g[4],4);
+        if(!param||!out)return -1;
+        if(!audio_buf)audio_buf=(U)alloc_pages(PAGE,1);
+        if(!audio_buf)return -1;
+        audio_ch=(U)get64(param);if(!audio_ch)audio_ch=2;
+        audio_blk=(U)get64(param+8);if(!audio_blk)audio_blk=8;
+        put(out,0);g[3]=0;return 0;
+    }
+    if(nid==0x74a66af0){
+        if(!audio_buf||!(p=ppe_data(&image,g[4],32)))return -1;
+        put(p,audio_buf);put(p+4,2);
+        put64(p+8,audio_ch);put64(p+16,audio_blk);
+        put(p+24,audio_blk*256*audio_ch*4);put(p+28,audio_buf+4096);
+        g[3]=0;return 0;
+    }
+    return -1;
+}
 static int startup_call(L *g){
     L k=g[11]-0x6000;
     if(k>=functions){
@@ -110,9 +140,20 @@ static int startup_call(L *g){
     B *name=imports[k].name;
     printf("import %.63s %08x\n",name,nid);
 #ifdef HOMEBREW_HIGH
-    if(!memcmp(name,"cellAudio",10)&&(nid==0x0b168f92||nid==0xcd7bc431||nid==0x4129fe2d||
-       nid==0x89be28f2||nid==0x5b1e2c73||nid==0xca5ac370||nid==0x74a66af0)){
-        g[3]=0x80310704;return 0; // audio unavailable
+    if(!memcmp(name,"cellAudio",10))return audio_call(g,nid);
+    if(!memcmp(name,"cellGcmCb",10)){
+        B *ctxp=ppe_data(&image,g[3],16);if(!ctxp)return -1;
+        U beg=get(ctxp),cur=get(ctxp+8),boff=0,coff=0;
+        if(beg>=io&&beg<io+io_len)boff=beg-io;
+        else for(U i=0;i<ea_maps;i++)if(beg>=ea_map[i].ea&&beg-ea_map[i].ea<ea_map[i].size)boff=ea_map[i].off+(beg-ea_map[i].ea);
+        if(cur>=io&&cur<io+io_len)coff=cur-io;
+        else for(U i=0;i<ea_maps;i++)if(cur>=ea_map[i].ea&&cur-ea_map[i].ea<ea_map[i].size)coff=ea_map[i].off+(cur-ea_map[i].ea);
+        if(coff)put(mainmem+CTRL,coff);
+        labels();
+        B *cp=ppe_data(&image,cur,4);
+        if(cp&&boff)put(cp,0x20000000u|boff);
+        if(boff){put(mainmem+CTRL,boff);put(mainmem+CTRL+4,boff);}
+        put(ctxp+8,beg);g[3]=0;return 0;
     }
     if(!memcmp(name,"sys_io",7)){
         if(nid==0x8b72cda1&&pad_ports&&!g[3]){
@@ -228,6 +269,7 @@ static int startup_call(L *g){
             put(p,~0u);g[3]=0;return 0;
         }
         if(nid==0xa400d82e||nid==0xa69c749c){
+            if(!g[3]){g[3]=0x80410b02u;return 0;}
             if(!(p=ppe_data(&image,g[3],8)))return -1;
             if(get(p)==~0u){put(p,me);g[3]=0;return 0;}
             if(nid==0xa69c749c){g[3]=0x80410b01u;return 0;}
@@ -381,6 +423,20 @@ static int startup_call(L *g){
             if(clock_gettime(1,ts))return -1;
             g[3]=ts[0]*1000000+ts[1]/1000;return 0;
         }
+        if(nid==0xe6f2c1e7){ // sys_ppu_thread_once
+            B *ctrl=ppe_data(&image,g[3],4),*opd=ppe_data(&image,g[4],8);
+            if(!ctrl||!opd)return -1;
+            if(!get(ctrl)){
+                put(ctrl,1);
+                U ip=get(opd),toc=get(opd+4);
+                if(!ppe_can_fetch(&image,ip)||toc>=sizeof mainmem)return -1;
+                PpeContext cb={0};L fault=0;
+                cb.ip=ip;cb.lr=~0UL;cb.regs[1]=g[1]-128;cb.regs[2]=toc;cb.regs[13]=g[13];
+                if(ppe_resume(&image,0,0,startup_call,&fault,&cb)!=1)return -1;
+                put(ctrl,2);
+            }
+            g[3]=0;return 0;
+        }
         L at=g[3];
         if(at%4)return -1;
         B *m=ppe_data(&image,at,24);if(!m)return -1;
@@ -493,7 +549,10 @@ static int run_ppu_threads(PpeContext *main_ctx,L *fault){
             if(ppu_current==0)return 1;
         }
         if(io&&get(mainmem+CTRL)!=get(mainmem+CTRL+4))labels();
-        if(vblank_handler&&(budget%64)==63)run_gcm_callback(vblank_handler);
+        if(vblank_handler&&(budget%64)==63){
+            if(audio_buf&&audio_blk)put(mainmem+audio_buf,(get(mainmem+audio_buf)+1)%audio_blk);
+            run_gcm_callback(vblank_handler);
+        }
         if(flipped)return 2;
         ppu_current=(ppu_current+1)%MAX_PPU_THREADS;
     }

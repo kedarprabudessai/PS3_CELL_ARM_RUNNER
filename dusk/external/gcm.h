@@ -12,12 +12,13 @@ static L io_to_ea(U off){
 }
 static U display[8],flip_mode,flip_status;
 static U registered,flipped;
-static U buttons,vblank_handler,flip_handler;
+static U buttons,vblank_handler,flip_handler,gcm_cb_opd;
 static B *graphics_access(L at,U n){
     if(at>=LOCAL&&n<=VRAM_SIZE&&at-LOCAL<=VRAM_SIZE-n)return vram+(at-LOCAL);
     return vm_access(at,n);
 }
 static U surf_off,surf_pitch,clear_val,prim_mode,tex_off[3],tex_fmt[3],tex_wh[3],tex_pitch[3];
+#include "rsx_draw.h"
 static B *rsx_tex_ptr(U i,U bytes){
     if((tex_fmt[i]&3)==2){
         L ea=io_to_ea(tex_off[i]);
@@ -91,11 +92,26 @@ static int labels(void){
             }
         }else if(m>=0x1840&&m<=0x1848&&n>=1){
             tex_pitch[(m-0x1840)>>2]=get(dp+4)&0xfffff;
+        }else if(m>=0x1680&&m<0x16c0&&n>=1){
+            U vi=(m-0x1680)>>2;
+            for(U k=0;k<n&&vi+k<16;k++)voff[vi+k]=get(dp+4+4*k);
+        }else if(m>=0x1740&&m<0x1780&&n>=1){
+            U vi=(m-0x1740)>>2;
+            for(U k=0;k<n&&vi+k<16;k++)vfmt[vi+k]=get(dp+4+4*k);
+        }else if(m==0x0310&&n>=1){
+            blend_en=get(dp+4)&1;
         }else if(m==0x1808&&n>=1){
             prim_mode=get(dp+4);
-        }else if(m==0x1814&&prim_mode==6&&(tex_fmt[0]&0xff00)==0xa100&&
-                 tex_wh[0]==0x028001e0&&tex_wh[1]==0x014000f0&&tex_wh[2]==0x014000f0){
-            rsx_yuv_blit();
+        }else if(m==0x1814&&n>=1){
+            if(prim_mode==6&&(tex_fmt[0]&0xff00)==0xa100&&
+               tex_wh[0]==0x028001e0&&tex_wh[1]==0x014000f0&&tex_wh[2]==0x014000f0){
+                rsx_yuv_blit();
+            }else{
+                for(U k=0;k<n;k++){
+                    U dw=get(dp+4+4*k);
+                    rsx_draw(dw&0xffffff,(dw>>24)+1,0);
+                }
+            }
         }
         at+=4+4*n;
     }
@@ -121,7 +137,7 @@ static int gcm(L *g,U nid){
         io=d;io_len=c;cmd_len=b;next_io_off=c;
         image.extra=graphics_access;
         put(mainmem+CTX,io+4096);put(mainmem+CTX+4,io+cmd_len-4);
-        put(mainmem+CTX+8,io+4096);put(mainmem+CTX+12,0);
+        put(mainmem+CTX+8,io+4096);put(mainmem+CTX+12,gcm_cb_opd);
         put(mainmem+a,CTX);break;
     case 0x4ae8d215:if(a!=1&&a!=2)return -1;flip_mode=a;break;
     case 0xb2e761d4:flip_status=1;break;
@@ -181,11 +197,14 @@ static int gcm(L *g,U nid){
         break;
     case 0xbc982946:
         break;
-    case 0x21397818:
-        if(b>=8||!(registered&(1u<<b))||!ppe_data(&image,a,16))return -1;
+    case 0x21397818:{
+        B *ctxp=ppe_data(&image,a,16);
+        if(b>=8||!(registered&(1u<<b))||!ctxp)return -1;
+        if(!get(ctxp+12))put(ctxp+12,gcm_cb_opd);
         labels();
         flipped=b+1;flip_status=0;g[3]=0;
         return 2;
+    }
     case 0x4d7ce993:
         if(a>4)return -1;
         break;
