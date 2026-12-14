@@ -7,6 +7,7 @@ typedef struct {
  void (*pause)(Activity*),(*stop)(Activity*),(*destroy)(Activity*);
  void (*focus)(Activity*,int);
  Callback created,resized,redraw,removed,input,detach;
+ Callback contentRectChanged;
 } Callbacks;
 struct Activity {Callbacks *callbacks;};
 typedef struct {int width,height,stride,format; B *bits; U reserved[6];} Buffer;
@@ -67,7 +68,7 @@ static void tick(long now,void *unused){
     ANativeWindow_unlockAndPost(surface);
     if(!frames)stamp=now;
     frames++;
-    if(frames%60==1){
+    if(frames%10==1){
         TRACE("frames=%u elapsed_ms=%ld buffer=%u",frames,(now-stamp)/1000000,flipped-1);
         stamp=now;
     }
@@ -81,7 +82,14 @@ static int input(int fd,int events,void *q){
             int action=AMotionEvent_getAction(e)&255;
             float x=AMotionEvent_getX(e,0)/width,y=AMotionEvent_getY(e,0)/height;
             if(action==0||action==2){
+#ifdef FLIGHT_APP
+                if(x>.72f)held=y<.5f?8:4; // R1/L1
+                else if(x<.16f)held=0x800000;
+                else if(x>.56f)held=0x200000;
+                else held=y<.5f?0x100000:0x400000;
+#else
                 held=x<.45f?(y<.5f?0x100000:0x400000):x>.85f&&y<.25f?32:64;
+#endif
                 if(!action){pending=held;TRACE("press %x frame=%u x=%d y=%d width=%d height=%d",held,frames,(int)(x*width),(int)(y*height),width,height);}
             }else if(action==1||action==3)held=0;
         }
@@ -91,8 +99,13 @@ static int input(int fd,int events,void *q){
 }
 static void attach(Activity *a,void *q){AInputQueue_attachLooper(q,ALooper_forThread(),-1,input,q);}
 static void detach(Activity *a,void *q){AInputQueue_detachLooper(q);held=pending=0;}
+static void content_rect(Activity *a,void *data){
+    const int *rect=data;
+    if(rect[2]>1&&rect[3]>1){width=rect[2];height=rect[3];}
+}
 static void create(Activity *a,void *w){
     width=ANativeWindow_getWidth(w);height=ANativeWindow_getHeight(w);
+    if(width<=1||height<=1){width=2160;height=1080;} // Zenfone before layout
     if(!ANativeWindow_setBuffersGeometry(w,1280,720,1)){surface=w;schedule();}
 }
 static void remove_window(Activity *a,void *w){surface=0;}
@@ -101,6 +114,7 @@ static void pause_game(Activity *a){active=0;held=pending=0;}
 void ANativeActivity_onCreate(Activity *a,void *saved,L size){
     Callbacks *cb=a->callbacks;
     cb->created=create;cb->removed=remove_window;
+    cb->contentRectChanged=content_rect;
     cb->resume=resume;cb->pause=pause_game;
     cb->input=attach;cb->detach=detach;
 }
