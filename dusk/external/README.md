@@ -1,13 +1,17 @@
 # Experiment 18 · External guest execution
 
+The active Android runner supports direct framebuffer Ping Pong and a limited indexed-triangle renderer for Basicwater. Start with the developer guide to build either app. The original experiment below covers the standard CLI and Tide benchmarks.
+
+[Developer guide](../../DEVELOPMENT.md) · [Current project status](../../README.md)
+
 The ARM64 runner is linked before its PowerPC fixtures. It reads a big-endian ELF64 from stdin and interprets it. The renderer uses the existing translated SPU layer kernel. This is an offscreen diagnostic build. Only run trusted developer fixtures.
 
 - The separately assembled hello program uses no Dusk graphics ABI. The direct entry and 32-bit code/TOC descriptor forms both printed ARM PASS on the Zenfone. It tests link-register calls, integer arithmetic, equality branches and simplified LV2-style process ID, timebase frequency and TTY write. The PID is synthetic and the timebase model returns 80 MHz. See [call numbers](https://github.com/RPCS3/rpcs3/blob/master/rpcs3/Emu/Cell/lv2/lv2.cpp) and [timebase](https://github.com/RPCS3/rpcs3/blob/master/rpcs3/Emu/Cell/lv2/sys_time.cpp).
-- Bad descriptors, a truncated image, unknown instruction, runaway branch, unknown call and oversized TTY request failed closed. The interpreter stops after 100,000 instructions per call. Only equality in CR0 is tracked. SUBFIC carry is not modeled.
+- Bad descriptors, a truncated image, unknown instruction, runaway branch, unknown call and oversized TTY request failed closed. The standard interpreter budget is 100,000 instructions per call. A mapped high-address guest gets up to 100 million per dispatch. The current interpreter models multiple condition fields and SUBFIC carry.
 - The SPU interpreter and translator passed all 65,536 ordered byte pairs for ABSDB and AVGB against independent equations. The earlier 512 CPU cases, 64 DMA workloads and embedded Tide capture passed again.
 - Tide still relies on two private services. A host worker pool schedules six independent jobs and joins before guest FIFO generation. Each worker owns separate SPU state and DMA regions. All 960 comparison frames matched the earlier command stream fingerprints. Eight images per configuration matched Experiment 17. The paced test checks one frame in 30 against both reference hashes.
 
-The external build accepts files smaller than 32 MiB and has 64 MiB of flat guest memory. A generated 28,578,592-byte ELF with a descriptor in the second segment and a memory extent above 32 MiB loaded and returned from a single BLR. This checks layout and entry handling only.
+The standard external build accepts files smaller than 32 MiB and has 64 MiB of flat guest memory. A generated 28,578,592-byte ELF with a descriptor in the second segment and a memory extent above 32 MiB loaded and returned from a single BLR. This checks layout and entry handling only.
 
 ## Device measurements
 

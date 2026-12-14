@@ -1,5 +1,9 @@
 # Experiment 20 · Relay
 
+Relay isolates import and scheduling behavior with a small fixture. Run its commands from dusk/external. Compare failures with the separate homebrew import dispatcher in retail.h.
+
+[Developer guide](../../../DEVELOPMENT.md) · [Current project status](../../../README.md)
+
 Relay is a separately linked, original PowerPC64 test application. GCC 13 emits 32-bit PowerPC assembly for a freestanding C hash function. The assembler and linker package it with a hand-written entry point, import stubs and code/TOC descriptors. The runner does not embed Relay. We have not validated this application on a PS3 or run a third-party title.
 
 ## Startup sequence

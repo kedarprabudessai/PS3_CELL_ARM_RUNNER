@@ -1,5 +1,9 @@
 # Experiment 4 • ASUS_X00TD • Android 9 • Adreno 509
 
+Historical GPU transfer benchmark. For current guest address reservation and mapping, see dusk/external/memory_service.h.
+
+[Developer guide](../../DEVELOPMENT.md) · [Current project status](../../README.md)
+
 See summary.csv for median and range in milliseconds. Run python3 analyse.py to recompute. pass1/ contains the first version without parallel GPU readback. pass2/ and the root contain two runs of the extended version. Each log records driver data, choices and verification. Each runs.csv has eight initial Vulkan memory probe rows followed by the benchmark rows. Memory type 99 means CPU. The Vulkan buffer compatibility mask was 0x5, of which type 2 was the only host-visible option. No memory-type speedup can be inferred.
 
 Each input has 6144 or 98304 16-byte vectors. Task 0 repeats Experiment 3's add, rotate and XOR 128 times. Floating point tests use exactly representable inputs. 1 applies a sparse transform with translation. 2 blends two fixed transforms with fixed weights as a proxy for skinning, without a skeleton or bone lookup. 3 squares independent 4x4 matrices. 4 integrates velocity and position for 16 steps. 5 performs a point-in-sphere test and flips coordinates on a hit. 1–2 and 4–5 are sequential pairs. These are native microbenchmarks. No PS3 executable, graphics rendering, OS emulation, audio or frame scheduling is involved.

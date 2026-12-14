@@ -1,6 +1,34 @@
 # Cell ARM Lab
 
-An experimental Cell-to-ARM64 runtime for Android. The original demo, **Dusk**, translates a big-endian PowerPC64 program and six SPU jobs ahead of time. A small RSX command decoder sends triangles to Vulkan on a Zenfone Max Pro M1 (Snapdragon 636, Adreno 509).
+Cell ARM Lab is an experimental PS3 runtime for ARM64 Android. It interprets PowerPC64 homebrew executables and implements selected system and graphics services. Earlier experiments translate known PPE and SPU fixtures ahead of time.
+
+**[Developer setup and handoff](DEVELOPMENT.md)** · [Device tests](dusk/external/STARTUP.md) · [Roadmap](ROADMAP.md)
+
+## What runs today
+
+Tested on a Zenfone Max Pro M1 with a Snapdragon 636 and Adreno 509.
+
+| Guest | Verified result | Current limits |
+|---|---|---|
+| [Basicwater · Cell Lab Flight](dusk/external/STARTUP.md#basicwater-on-android) | Open Sea loaded, the aircraft and instruments rendered at 720p, and touch increased throttle from 0% to 10%. About 3 FPS in chase view. | Software rasterization, approximate scenery and lighting, no sound. A complete flight remains unverified. |
+| [Ping Pong · Cell Lab Frame](dusk/external/STARTUP.md#continuous-ping-pong-on-android) | A full bot match reached 0–11 and returned to the menu. The optimized match ran around 45–60 FPS in sampled intervals. | Direct framebuffer output and one virtual controller. |
+| [Retail startup diagnostic](dusk/external/STARTUP.md#retail-startup-on-arm64) | A locally supplied GTA V executable reached a network module load request. | No commercial game frame or gameplay. |
+
+The games exercise different rendering paths. Their frame rates cannot predict performance on other titles. The repository contains no third-party game executables. Supply trusted developer builds locally using the [launch guide](DEVELOPMENT.md#4-launch-a-trusted-guest).
+
+## First check
+
+From the repository root on Linux, install Python 3 and FFmpeg and run
+
+```sh
+python3 tools/verify.py
+```
+
+This replays archived checks without a phone. For live development, start in [dusk/external](dusk/external/README.md). The [developer guide](DEVELOPMENT.md) covers toolchains, building, Android installation, debugging and regression checks.
+
+## Earlier experiments
+
+The original Dusk demo translates a big-endian PowerPC64 program and six SPU jobs ahead of time and sends triangles to Vulkan. The image below shows Dusk.
 
 [![Dusk rendered on the Zenfone](media/Dusk.png)](media/Dusk-Zenfone.mp4)
 
@@ -15,22 +43,6 @@ An experimental Cell-to-ARM64 runtime for Android. The original demo, **Dusk**, 
 [Experiment 19](dusk/external/STARTUP.md) tests unencrypted SELF loading, startup diagnostics and guest page allocation on Android.
 
 [Experiment 20 · Relay](dusk/external/relay/README.md) resolves six guest imports, tests thread startup and compares cached ARM code with the interpreter.
-
-## Playable homebrew on Android
-
-[Cell Lab Frame](dusk/external/STARTUP.md#continuous-ping-pong-on-android) ran a complete Ping Pong bot match on a Zenfone Max Pro M1. The guest drew 720p pixels directly into two video buffers. Android presented the frames and forwarded touch input to one virtual controller. The match reached 0–11 and returned to the menu.
-
-The [build instructions](dusk/external/STARTUP.md#ping-pong-first-frame-supersedes-the-initial-graphics-stop-above) require a separately supplied, trusted developer SELF. The generated APK embeds that executable and stays local. This test exercises direct framebuffer output. General RSX rendering and commercial game compatibility remain open.
-
-## Start here
-
-Use Python 3 and FFmpeg on Linux to replay the archived checks. This does not connect to a device or run a host CPU benchmark.
-
-```sh
-python3 tools/verify.py
-```
-
-The [integrated demo](dusk/) is the starting point for new emulator development. The numbered directories under [experiments](experiments/) preserve the earlier prototypes, including historical x86 measurements. Active work targets ARM64.
 
 | Stage | Working code |
 |---|---|

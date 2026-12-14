@@ -1,5 +1,9 @@
 # ARM only • Zenfone Max Pro M1 • Experiment 6
 
+Historical ARM block translation prototype. The live homebrew runner uses an interpreter with selected optimized loops. Use this prototype when evaluating further translation work.
+
+[Developer guide](../../DEVELOPMENT.md) · [Current project status](../../README.md)
+
 This prototype consumes trusted big-endian SPU ELF input and translates its statically reachable instructions to C vector operations and direct branches. GCC 13 handles native optimization, register allocation and AArch64 NEON code generation. The translator has no loop signature matching. It supports 24 instruction forms in the exercised subset (14 from experiment 5 plus AND, ANDC, SF, CLGT, SHLI, ROTMI, ANDI, XORI, ORI and BR). It is for the supplied direct-branch, immutable code examples. It does not handle indirect jumps, code overlays, dynamic compilation, floating point, full channel behavior, PPU, graphics or commercial games.
 
 Five GNU SPU ELF programs share a 16 KiB input/output and DMA/mailbox wrapper. Their inner loops differ. transform adds, rotates and XORs. mix performs xorshift. logic rotates, masks and subtracts. branch chooses a different path on the preferred word's low bit. compare uses unsigned lane comparisons and selection. original/ holds the first generated version with direct state references. The main version promotes each referenced guest register to a local vector and saves it at exit. The two binaries were measured separately, without locking clock speed or thread affinity.

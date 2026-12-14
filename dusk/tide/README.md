@@ -1,5 +1,9 @@
 # Experiment 17 · Tide
 
+Tide tests the original guest, translated SPU jobs, input and audio together. Its timing and audio results apply to Tide. Basicwater currently runs silently.
+
+[Developer guide](../../DEVELOPMENT.md) · [Current project status](../../README.md)
+
 ![Tide at the same animation phase in both modes](../../media/Tide.png)
 
 Tide is an original lab program assembled separately as a big-endian PowerPC64 ELF. It uses Dusk's two private services. Six translated SPU jobs run sequentially on ARM64 and update 84 columns. The PPE writes depth, begin/end, colour, UV and position packets into guest memory. Orbit validates and draws 1,008 triangles per frame. The new fragment ADD form combines texture unit 0 with diffuse colour in the second mode.

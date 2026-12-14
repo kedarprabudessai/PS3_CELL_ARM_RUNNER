@@ -1,5 +1,9 @@
 # A one-opcode Cell-to-Arm experiment
 
+Historical vector baseline. Use this when checking byte order or shuffle semantics before changing the current ARM translation path.
+
+[Developer guide](../../DEVELOPMENT.md) · [Current project status](../../README.md)
+
 Run sh run.sh on Linux x86-64 with AVX2, Python 3.9+, GCC, binutils, binutils-aarch64-linux-gnu and qemu-user. Run in a writable copy. It regenerates all inputs and outputs except the recorded negative checks. No game or firmware files are used.
 
 translate.py reads two synthetic big-endian SPU instructions, decodes the four 7-bit register fields and emits A64 assembly. arm.s supplies a register bank, constants and checks. Both test instructions overwrite an input, with different alias patterns. ARM is executed functionally by QEMU using its Cortex-A76 model. On a physical AArch64 Linux system the statically linked test-arm can be run directly after building. Success is exit code 0. This is a correctness test, not an ARM timing test.

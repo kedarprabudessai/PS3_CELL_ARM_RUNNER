@@ -1,3 +1,7 @@
+Historical CPU scheduling measurements. Compare worker counts within this workload. Current homebrew frame timings are measured separately.
+Developer guide: ../../DEVELOPMENT.md
+Project status: ../../README.md
+
 Zenfone Max Pro M1, Android 9. Physical device. Use python3 analyse.py to summarize samples.csv. GPU limits from cmd gpu vkjson, battery temperature from dumpsys battery. CPU numbers are sample-end snapshots, not continuous affinity logs.
 
 For a repeat on the same model, use a Linux laptop with Python 3, adb and GCC 13 AArch64 cross compiler. With USB debugging authorized, run sh build.sh then python3 run.py DEVICE_SERIAL from a separate copy of this folder. This replaces local data files. The runner creates a random temporary folder on the phone, runs only its own processes and removes their files afterward.

@@ -1,3 +1,7 @@
+Historical hardware setup for the original shuffle test. The current Android apps use the separate build and installation procedure in the developer guide.
+Developer guide: ../../../DEVELOPMENT.md
+Project status: ../../../README.md
+
 Zenfone Max Pro M1 CPU experiment
 Connect your phone with a USB data cable. Enable Developer options (tap Build number seven times), enable USB debugging and authorize only your own computer. From this folder on the laptop run:
 python3 check.py

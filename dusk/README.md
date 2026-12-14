@@ -1,5 +1,9 @@
 # Dusk • Integrated ARM experiments 7–12
 
+Dusk is the translated fixture baseline. For live guest execution follow the external runner. Use this directory for PPE decoding, SPU translation and shared CPU tests.
+
+[Developer guide](../DEVELOPMENT.md) · [Current project status](../README.md)
+
 This is an original bare-metal test application for a narrow experimental ABI. The big-endian PowerPC64 and SPU programs have been translated ahead of time to AArch64 and executed on a physical ASUS_X00TD running Android 9. Only the laptop-side build, packet checks, statistics and video encoding used the workstation. There is no retail game content. The guest is not packaged to run on stock PS3 firmware. Neither guest binary was verified against physical Cell hardware.
 
 ## What runs

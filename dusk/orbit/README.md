@@ -1,5 +1,9 @@
 # Experiment 16 · Orbit
 
+Orbit isolates OpenGL ES presentation and shader tests. Basicwater uses the software rasterizer in dusk/external/flight.h. Use Orbit when comparing a future GPU renderer with the current CPU path.
+
+[Developer guide](../../DEVELOPMENT.md) · [Current project status](../../README.md)
+
 ![Two offscreen camera views captured on Android](../../media/Orbit.png)
 
 Orbit is a standalone ARM64 graphics test. The CPU builds a synthetic big-endian RSX-style command stream and checks packet order and bounds before drawing 2,412 triangles. Texture upload, camera uniforms and presentation use Android OpenGL ES directly. Dusk's PPE/SPU guest and Vulkan renderer remain separate.

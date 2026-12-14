@@ -1,5 +1,9 @@
 # Experiment 5 • One SPU, two native hosts
 
+Historical SPU interpreter and transfer model. Continue DMA and mailbox work with the regression fixtures in dusk/tests.
+
+[Developer guide](../../DEVELOPMENT.md) · [Current project status](../../README.md)
+
 The two original assembly programs were assembled and linked by GNU Binutils 2.42 configured with --target=spu. They are big-endian ELF32 SPU executables with entry at 0x200. See transform.dis and registers.dis for GNU disassembly. No Sony SDK, game, or firmware was used. The host builds embed identical ELF bytes. This prototype accepts these trusted test inputs only.
 
 ## Reproduce

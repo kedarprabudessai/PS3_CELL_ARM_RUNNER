@@ -1,5 +1,9 @@
 # PowerPC loader checkpoint
 
+Run these tests from dusk after changes to shared instruction or memory handling. Follow them with the homebrew checks to cover guest graphics, input and frame resumption.
+
+[Developer guide](../../DEVELOPMENT.md) · [Current project status](../../README.md)
+
 The interpreter maps up to 16 non-overlapping PT_LOAD regions from a static, big-endian ELF64 PowerPC executable into the supplied guest RAM. The direct entry must point to four file-backed executable bytes. Loading validates the whole layout before writing guest memory. Uninitialized tails are zeroed. The AOT translator currently requires one executable region in the demo's 512 KiB address space. Both paths are intended for trusted fixtures. Neither supports function descriptors, dynamic linkage or SELF files.
 
 The second fixture deliberately puts code at 0x14000, its entry at 0x14008 and data at 0x30000. Starting at the first instruction returns without doing the work. Correct execution adds 9 to 33 and a zero-filled word, then stores 42. Each test pre-fills that region with nonzero bytes.

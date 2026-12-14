@@ -1,0 +1,96 @@
+# Developer handoff
+
+[Project overview](README.md) · [Roadmap](ROADMAP.md) · [Device results and guest hashes](dusk/external/STARTUP.md)
+
+Start with the smallest test that exercises your change. The current Android runtime lives in `dusk/external`. The numbered experiments preserve earlier designs and measurements.
+
+## 1. Replay the repository checks
+
+From the repository root on Linux, with Python 3 and FFmpeg on PATH, run
+
+```sh
+python3 tools/verify.py
+```
+
+Use normal Python assertion mode. The script works in temporary directories and checks archived guest outputs, command streams, images and timings. Look for 120 distinct frames and the final pass message. This replay requires no phone, firmware or external game. It does not exercise the live homebrew renderer.
+
+## 2. Build from a clean checkout
+
+Use a Linux shell with Python 3, GNU binutils for PowerPC64 and AArch64, the AArch64 GCC 13 cross compiler, EGL/GLES development headers and Android platform tools. Relay also uses PowerPC64 GCC 13. Packaging requires aapt, zip, a JDK with keytool and jarsigner, and Android framework resources. The scripts call versioned compiler names directly.
+
+```sh
+# Run from the repository root. Adjust paths for your installation.
+export INC=/usr/include
+export FRAMEWORK=/usr/share/android-framework-res/framework-res.apk
+for tool in python3 ffmpeg adb aarch64-linux-gnu-gcc-13 aarch64-linux-gnu-as \
+  aarch64-linux-gnu-ld aarch64-linux-gnu-nm powerpc64-linux-gnu-as \
+  powerpc64-linux-gnu-ld powerpc64-linux-gnu-gcc-13 aapt zip keytool jarsigner
+do
+  command -v "$tool" || echo "Missing $tool"
+done
+ls "$INC/EGL" "$INC/GLES3" "$FRAMEWORK"
+cd dusk/external
+sh build.sh
+sh relay/build.sh
+HOMEBREW_HIGH=1 sh build.sh
+ls build/runner build/relay.elf build/runner-high
+```
+
+All commands below start in `dusk/external` unless specified. Keep the environment variables in the same shell. The ordinary runner uses 64 MiB of guest memory. The high-address runner supports the layout used by the two homebrew programs. Both builds share intermediate files, so run them sequentially.
+
+## 3. Run on an ARM64 Android device
+
+Enable USB debugging, connect the phone and authorize the workstation. The tested configuration was a Zenfone Max Pro M1, Snapdragon 636, Adreno 509 and Android 16. The scripts use ordinary ADB shell access.
+
+```sh
+adb devices -l
+export SERIAL='replace-with-authorized-device-serial'
+adb -s "$SERIAL" shell getprop ro.product.cpu.abi
+python3 startup.py "$SERIAL"
+python3 probes.py "$SERIAL"
+python3 relay/test.py "$SERIAL"
+(cd .. && sh tests/build.sh && python3 tests/device.py "$SERIAL")
+```
+
+Expect arm64-v8a. Some negative tests deliberately print interpreter stops. Check the script exit codes. The CPU suite checks 19 malformed images, 256 PPE cases, 256 SPU cases and 64 DMA/mailbox workloads. A failure here should be resolved before comparing frame rates.
+
+## 4. Launch a trusted guest
+
+Use the developer's [homebrew releases](https://github.com/utkuhalis/ps3-homebrew/releases). Compare the SELF hash with [the tested builds](dusk/external/STARTUP.md). Keep original filenames and store the files outside the repository. The guest loader is experimental and does not isolate untrusted inputs.
+
+```sh
+guest="$HOME/Downloads/basicwater.fake.self"
+app=org.cellarmlab.flight
+# For Ping Pong instead, set both variables as follows
+# guest="$HOME/Downloads/pingpong.fake.self"
+# app=org.cellarmlab.frame
+sha256sum "$guest"
+python3 retail_probe.py --homebrew "$SERIAL" "$guest"
+sh frame.sh "$guest"
+adb -s "$SERIAL" install -r build/frame/frame.apk
+adb -s "$SERIAL" shell am start -W -n "$app/android.app.NativeActivity"
+adb -s "$SERIAL" logcat -d -s CellFrame:I | tail -20
+```
+
+The probe stops at the first successful flip. The installed activity resumes the guest after each flip. The filename `basicwater.fake.self` selects Flight controls and package identity. Both builds write the same local APK path, so install one before building the other. Android retains both apps. Use the [flight controls](dusk/external/STARTUP.md#basicwater-on-android) or [Ping Pong controls](dusk/external/STARTUP.md#continuous-ping-pong-on-android).
+
+The debug APK embeds the guest. Never commit or distribute it. Keep the local debug signing key if you intend to update an existing installation. A signature mismatch means the installed package was signed with a different key. Uninstalling it removes its app data.
+
+## 5. Trace the execution path
+
+| Work area | Entry points | What to inspect |
+|---|---|---|
+| Guest loading | [SELF](dusk/external/self_loader.h), [ELF](dusk/ppe_loader.h) | Segment bounds, entry descriptor, TOC and TLS |
+| CPU | [Interpreter](dusk/ppe_cpu.h), [floating point](dusk/ppe_draw.h), [row copy](dusk/ppe_blit.h) | Fault PC and word, register state, condition bits and accurate resumption |
+| System services | [Dispatch](dusk/external/engine.c), [imports](dusk/external/retail.h), [memory](dusk/external/memory_service.h) | Last syscall or library identifier, mapped ranges and output pointers |
+| Display | [GCM](dusk/external/gcm.h), [Basicwater](dusk/external/flight.h) | FIFO headers, semaphore labels, index bounds, matrix and overlay passes |
+| Android | [Activity](dusk/external/frame.h), [packaging](dusk/external/frame.sh) | Touch coordinates, flip index, lifecycle, elapsed milliseconds |
+
+If the CLI reports a stop, record the last import, PC and instruction word before editing the decoder. If the CLI flips but Android stays black, inspect the active package and its CellFrame logs. If a game stalls after a flip, check saved registers, wait status and FIFO reset. A return value of 2 from the interpreter yields to the host and preserves the guest context.
+
+## 6. Validate and share changes
+
+- Start a topic branch from updated main. Keep original capture files intact. Use a scratch checkout for scripts that regenerate tracked output.
+- For Ping Pong, build with `PAD_SMOKE_TEST=1 HOMEBREW_HIGH=1 sh build.sh` and run the homebrew probe. Check 2,600 flips and the nine published checksums. Rebuild without PAD_SMOKE_TEST before probing Flight.
+- For Flight, verify initialization, at least 120 consecutive frames and a throttle change. Record the scene, device, build and frame intervals. Current logs report ten frames per interval after the initial sample. Divide 10,000 by elapsed milliseconds for FPS.
+- Before opening a pull request, run the replay and relevant device tests, inspect `git diff --cached --stat` and run `git diff --cached --check`. Share summarized results and limitations. Exclude private paths, device IDs, logs, game data, firmware, APKs and signing material.

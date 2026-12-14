@@ -1,5 +1,9 @@
 # Experiment 3 on ASUS_X00TD, Android 9, Adreno 509
 
+Historical Vulkan compute baseline. These timings cover compute batches. Basicwater currently draws indexed triangles in software.
+
+[Developer guide](../../DEVELOPMENT.md) · [Current project status](../../README.md)
+
 Run python3 analyse.py for the summary. Each row of runs.csv represents one checked batch. Rep 0 is warmup. Five measured trials per configuration rotate the order of engines. Each column is summarized independently, so medians need not add. Times use CLOCK_MONOTONIC. The GPU timestamp interval is nested inside execute_ns. A zero GPU timestamp on CPU rows means inapplicable.
 
 Each batch starts with the same pseudorandom 98,304 four-lane vectors (1.5 MiB). Each round executes one synthetic SPU block A, ROTI 7, XOR, using normalized 32-bit lanes. gen.py encodes and decodes three big-endian words and emits C vector expressions and GLSL for this specific block. Opcode reference [GNU SPU table](https://raw.githubusercontent.com/RTEMS/sourceware-mirror-binutils-gdb/master/include/opcode/spu-insns.h). This generator only handles this operand pattern. It is not a general translator. Disassembly shows the ARM loop keeping the vector in registers. GPU workgroup size is 64. No PS3 game code or firmware is used.

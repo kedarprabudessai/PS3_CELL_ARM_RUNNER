@@ -11,4 +11,13 @@ The baseline tag is `experiments-01-12`. Keep the previous measurements reproduc
 7. **Partial · Startup diagnostics.** [Experiment 19](dusk/external/STARTUP.md) supports limited unencrypted SELF fixtures, allocation services and firmware package inspection. Protected retail payloads stop before guest mapping. Later milestones cover selected function imports and process initialization.
 8. **Partial · Process startup.** [Relay 20](dusk/external/relay/README.md) checks cooperative threads, function import bindings, module state and a known-code ARM cache. The homebrew runner adds initial TLS and selected system services. Protected retail startup remains unresolved.
 9. **Completed · Play a homebrew match.** [Cell Lab Frame](dusk/external/STARTUP.md#continuous-ping-pong-on-android) runs Ping Pong with a virtual controller, mapped guest heap and continuous double buffering. Nine frame checksums matched before and after row-copy optimization.
-10. **Next · Test 3D graphics.** Trace Basicwater startup and identify the first RSX commands and shader operations required by the flight simulator.
+10. **Partial · Basicwater 3D graphics.** [Cell Lab Flight](dusk/external/STARTUP.md#basicwater-on-android) processes indexed draws in software, displays the aircraft and instruments and accepts touch throttle input. The initial chase view ran at about 3 FPS.
+
+## Next development tasks
+
+1. **Profile a repeatable flight scene.** Measure interpreter, geometry, rasterization and Android presentation separately. Capture a 120-frame Open Sea baseline and verify a throttle change before and after optimization.
+2. **Improve scene accuracy.** Start with near-plane clipping, depth and terrain. Check against a trusted reference from the same guest. Extend texture and shader handling beyond pass-specific approximations.
+3. **Validate flight controls.** Exercise pitch and roll in flight, takeoff, pause and resume. Document missing inputs and audio before claiming full compatibility.
+4. **Protect existing behavior.** Keep the Ping Pong checksums and ARM regression suites passing. Track general module loading and retail startup separately.
+
+See the [developer guide](DEVELOPMENT.md) for source entry points, reproduction commands and validation criteria.
