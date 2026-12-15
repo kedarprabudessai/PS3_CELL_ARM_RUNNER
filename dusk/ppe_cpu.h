@@ -364,6 +364,12 @@ static int ppe_resume_slice(const PpeImage *im, uint64_t arg, void (*svc)(uint64
                 else __builtin_memcpy(p,ctx->vr[t],16);
                 break;
             }
+            case 270:{ // stvebx, VMX lanes are stored in guest byte order
+                uint64_t at=base+g[b];
+                uint8_t *p=ppe_data(im,at,1);if(!ctx||!p)return 0;
+                *p=ctx->vr[t][at&15];
+                break;
+            }
             case 142:case 398:{ // lvewx / stvewx
                 uint64_t at=(base+g[b])&~3UL;
                 uint8_t *p=ppe_data(im,at,4);if(!p||!ctx)return 0;
