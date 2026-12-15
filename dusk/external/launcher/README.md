@@ -6,6 +6,8 @@ The gameplay report below comes from the reference project. See [integration che
 
 ## 0.6.4 Vulkan output
 
+Device check on Zenfone Max Pro M1, BLES02219: New Game reached the opening police scene with a visible HUD and vehicle. Large stretched triangles and corrupt subtitles persist. Inspect vertex positions and skinning before attributing these defects to framebuffer conversion.
+
 Install Vulkan development headers and glslangValidator on the build host. Set `VK_INC` to the directory containing `vulkan/vulkan_core.h` if it is outside /usr/include. The build compiles [scanout.comp](scanout.comp) to embedded SPIR-V. The Android system supplies libvulkan.so.
 
 Run `adb logcat -s CellGPU:I CellPlayer:I` during launch. Expect the device name, pixel self-test and first converted frame. [scanout.c](scanout.c) allocates one coherent buffer for the guest process. It waits for compute completion and copies rows to the Android window respecting stride. A failed initialization, pixel comparison or dispatch selects CPU conversion for that process. This round trip can cost more than CPU conversion alone.

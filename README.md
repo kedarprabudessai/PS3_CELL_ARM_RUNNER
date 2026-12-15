@@ -10,7 +10,7 @@ An ARM64 Android PlayStation 3 emulator and runtime featuring a PowerPC64 PPE/VM
 
 The current APK uses an independent Vulkan compute shader for 720p framebuffer conversion. The CPU still draws triangles, now with perspective-correct texture coordinates and interpolated vertex colors. This build also includes VMX `stvebx`, corrected NV40 register decoding, analog touch and a counter that counts only posted frames. It incorporates [earlier project work through 100b842](https://github.com/kedarprabudessai/PS3_CELL_ARM_RUNNER/commit/100b842).
 
-On the Zenfone Max Pro M1, the Adreno 509 passed the 921,600-pixel comparison and converted San Andreas guest frames through the New Game menu. Version 0.6.3 reached the bicycle prompt at roughly 1.2 posted FPS in one street sample. Character geometry, texture artifacts and silent audio remain open issues. The older figures below use a different counter.
+On the Zenfone Max Pro M1, the Adreno 509 passed the 921,600-pixel comparison and converted San Andreas frames through New Game into the opening 3D police scene. Stretched polygons still obscure characters and parts of the sky. Version 0.6.3 reached the bicycle prompt at roughly 1.2 posted FPS in one street sample. Character geometry, texture artifacts and silent audio remain open issues. The older figures below use a different counter.
 
 To test a disc, import the local ISO and its matching prepared PowerPC64 ELF together. A standalone ISO is insufficient. No commercial games, firmware or keys are bundled.
 
