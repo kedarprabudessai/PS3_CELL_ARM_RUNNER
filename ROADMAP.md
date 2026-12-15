@@ -11,6 +11,10 @@ The baseline regression tag is `experiments-01-12`. Keep `python3 tools/verify.p
 5. **RSX 2D/3D software rasterizer** ([`rsx_draw.h`](dusk/external/rsx_draw.h)): Scanline x-clipped triangles, Z-buffer, near-plane clipping, DXT1/3/5 block cache, Morton swizzle, vertex color modulation, and blending.
 6. **Live 3D retail gameplay (GTA: San Andreas `BLES02219`)**: Boots from intro logos and EULA through menus and loading into live 3D Los Santos gameplay with HUD on ARM64 Android.
 
+## 0.6.4 milestone
+
+Vulkan compute now converts the completed framebuffer. CPU triangle shading uses perspective-correct UVs and smooth color. Next, compare a batch of GPU triangles against CPU output for coverage, depth, texture sampling and blending before moving whole draws. Keep guest reads synchronized with GPU writes.
+
 ## Next Development Tasks
 
 1. **Skeletal / Vertex Program (`vp_prog`) Skinning**: Validate the partial NV40 vertex program interpreter and bone-matrix skinning in [`rsx_draw.h`](dusk/external/rsx_draw.h) so animated character meshes render without rigid-transform distortion.

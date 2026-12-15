@@ -263,20 +263,10 @@ static void rsx_tri_screen(const RsxVert *v0,const RsxVert *v1,const RsxVert *v2
     float px0=(float)minx+0.5f,py0=(float)miny+0.5f;
     float w0_row=((x1-px0)*(y2-py0)-(y1-py0)*(x2-px0))*inv;
     float w1_row=((x2-px0)*(y0-py0)-(y2-py0)*(x0-px0))*inv;
-    float du_dx=dw0_dx*v0->u+dw1_dx*v1->u-(dw0_dx+dw1_dx)*v2->u;
-    float dv_dx=dw0_dx*v0->v+dw1_dx*v1->v-(dw0_dx+dw1_dx)*v2->v;
-    float dz_dx=dw0_dx*v0->z+dw1_dx*v1->z-(dw0_dx+dw1_dx)*v2->z;
-    float du_dy=dw0_dy*v0->u+dw1_dy*v1->u-(dw0_dy+dw1_dy)*v2->u;
-    float dv_dy=dw0_dy*v0->v+dw1_dy*v1->v-(dw0_dy+dw1_dy)*v2->v;
-    float dz_dy=dw0_dy*v0->z+dw1_dy*v1->z-(dw0_dy+dw1_dy)*v2->z;
-    float w2_row=1.0f-w0_row-w1_row;
-    float u_row=w0_row*v0->u+w1_row*v1->u+w2_row*v2->u;
-    float v_row=w0_row*v0->v+w1_row*v1->v+w2_row*v2->v;
-    float z_row=w0_row*v0->z+w1_row*v1->z+w2_row*v2->z;
+    float iw0=is3d?1.f/v0->w:1.f,iw1=is3d?1.f/v1->w:1.f,iw2=is3d?1.f/v2->w:1.f;
     float dw2_dx=-dw0_dx-dw1_dx;
     int step=(is3d&&rsx_coarse_3d)?2:1;
-    float fstep=(float)step,du_s=du_dx*fstep,dv_s=dv_dx*fstep,dz_s=dz_dx*fstep;
-    for(int y=miny;y<maxy;y+=step,w0_row+=dw0_dy*fstep,w1_row+=dw1_dy*fstep,u_row+=du_dy*fstep,v_row+=dv_dy*fstep,z_row+=dz_dy*fstep){
+    for(int y=miny;y<maxy;y+=step,w0_row+=dw0_dy*step,w1_row+=dw1_dy*step){
         float w_a[3]={w0_row,w1_row,1.0f-w0_row-w1_row},d_a[3]={dw0_dx,dw1_dx,dw2_dx};
         int ts=0,te=maxx-minx,ok_s=1;
         for(int k=0;k<3;k++){
@@ -287,18 +277,31 @@ static void rsx_tri_screen(const RsxVert *v0,const RsxVert *v1,const RsxVert *v2
         }
         if(!ok_s||ts>=te)continue;
         int xs=minx+ts,xe=minx+te;
-        float dx=(float)ts;
+
         B *row=vram+surf_off+y*pitch;
         float *zrow=zbuf+y*1280;
-        float tu=u_row+dx*du_dx,tv=v_row+dx*dv_dx,pz=z_row+dx*dz_dx;
-        for(int x=xs;x<xe;x+=step,tu+=du_s,tv+=dv_s,pz+=dz_s){
+        for(int x=xs;x<xe;x+=step){
+            float dx=(float)(x-minx);
+            float a0=w0_row+dx*dw0_dx,a1=w1_row+dx*dw1_dx,a2=1.f-a0-a1;
+            // Depth is already divided by W. Only varying attributes need correction.
+            float pz=a0*v0->z+a1*v1->z+a2*v2->z;
             if(depth_en&&is3d&&pz>=zrow[x])continue;
+            if(is3d){
+                a0*=iw0;a1*=iw1;a2*=iw2;
+                float sum=a0+a1+a2;
+                if(!(sum>0.f))continue;
+                float scale=1.f/sum;
+                a0*=scale;a1*=scale;a2*=scale;
+            }
             B tc[4]={255,255,255,255};
-            if(tp)rsx_sample(tp,tfmt,tw,th,tpitch,tu,tv,tc);
-            if(blend_en)tc[0]=(B)((tc[0]*(v0->c[3]+1))>>8);
-            tc[1]=(B)((tc[1]*(v0->c[0]+1))>>8);
-            tc[2]=(B)((tc[2]*(v0->c[1]+1))>>8);
-            tc[3]=(B)((tc[3]*(v0->c[2]+1))>>8);
+            if(tp)rsx_sample(tp,tfmt,tw,th,tpitch,
+                a0*v0->u+a1*v1->u+a2*v2->u,a0*v0->v+a1*v1->v+a2*v2->v,tc);
+            for(int k=0;k<(blend_en?4:3);k++){
+                float f=a0*v0->c[k]+a1*v1->c[k]+a2*v2->c[k];
+                U c=f<=0?0:f>=255?255:(U)(f+.5f);
+                int channel=(k+1)&3;
+                tc[channel]=(B)((tc[channel]*(c+1))>>8);
+            }
             U a=tc[0];
             if(blend_en){
                 if(blend_s!=1&&!a)continue;
@@ -348,7 +351,7 @@ static RsxVert rsx_lerp(const RsxVert *a,const RsxVert *b,float t){
     r_v.x=a->x+(b->x-a->x)*t;r_v.y=a->y+(b->y-a->y)*t;
     r_v.z=a->z+(b->z-a->z)*t;r_v.w=a->w+(b->w-a->w)*t;
     r_v.u=a->u+(b->u-a->u)*t;r_v.v=a->v+(b->v-a->v)*t;
-    for(int i=0;i<4;i++)r_v.c[i]=a->c[i];
+    for(int i=0;i<4;i++)r_v.c[i]=(B)(a->c[i]+(b->c[i]-a->c[i])*t+.5f);
     return r_v;
 }
 static void rsx_tri(const RsxVert *v0,const RsxVert *v1,const RsxVert *v2,

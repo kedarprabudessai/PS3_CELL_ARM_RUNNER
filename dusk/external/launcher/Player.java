@@ -194,7 +194,7 @@ public final class Player extends Activity implements SurfaceHolder.Callback {
     public void onBackPressed(){
         if(paused||stopped){finish();return;}
         paused=true;stick=0x00800080;held=keys=0;edges.set(0);
-        String guide=discControls?"Left area: analog movement\\nRight: Cross • top right: Circle\\nTop center: Start\\nBottom center: Square • bottom right: Triangle":flight?"Upper right: throttle up\nLower right: throttle down\nMiddle: pitch up or down\nFar left: roll left\nRight of center: roll right":"Left side: up or down\nRight side: Cross / confirm\nTop right corner: Circle / back";
+        String guide=discControls?"Left area: analog movement\nRight: Cross • top right: Circle\nTop center: Start\nBottom center: Square • bottom right: Triangle":flight?"Upper right: throttle up\nLower right: throttle down\nMiddle: pitch up or down\nFar left: roll left\nRight of center: roll right":"Left side: up or down\nRight side: Cross / confirm\nTop right corner: Circle / back";
         new AlertDialog.Builder(this).setTitle("Paused  ·  "+title).setMessage(guide+(rate.isEmpty()?"":"\n\nLast 30 frames: "+rate))
           .setNegativeButton("Library",(d,w)->finish()).setPositiveButton("Resume",null)
           .setOnDismissListener(d->{if(!isFinishing()){immersive();paused=false;worker.post(this::schedule);}}).show();

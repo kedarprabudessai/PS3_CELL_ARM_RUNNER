@@ -13,16 +13,18 @@ touch "$D"/include/stdio.h
 $T-gcc-13 -Ibuild -I"$D/include" -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
  -DHOMEBREW_HIGH -DLIBRARY_APP -DEXTERNAL -DTIDE -O3 -ffp-contract=off -ffreestanding \
  -fno-stack-protector -ffunction-sections -fdata-sections -fvisibility=hidden -fPIC -c engine.c -o "$D/core.o"
+glslangValidator -V --vn scanout launcher/scanout.comp -o "$D/scanout.inc"
+$T-gcc-13 -I"$D" -I"${VK_INC:-/usr/include}" -O3 -ffreestanding -fPIC -fvisibility=hidden -c launcher/scanout.c -o "$D/scanout.o"
 # Link against generated symbol stubs. Android supplies the system libraries.
-for lib in libc libandroid liblog libz;do
- $T-nm -u "$D/core.o" | awk -v lib="$lib" '$1=="U"{
-  name=$2=="uncompress"?"libz":$2~/^ANative/?"libandroid":$2~/^__android/?"liblog":"libc"
+for lib in libc libandroid liblog libz libvulkan;do
+ $T-nm -u "$D/core.o" "$D/scanout.o" | sort -u | awk -v lib="$lib" '$1=="U"{
+  name=$2~/^vk/?"libvulkan":$2=="uncompress"?"libz":$2~/^ANative/?"libandroid":$2~/^__android/?"liblog":"libc"
   if(name==lib)print ".global "$2"\n.type "$2",%function\n"$2": ret"}' > "$D/$lib.s"
  $T-as "$D/$lib.s" -o "$D/$lib.o"
  $T-ld -shared -soname "$lib.so" "$D/$lib.o" -o "$D/$lib.so"
 done
 $T-ld -shared --gc-sections -s -z defs -z now -z noexecstack -z max-page-size=16384 -soname libcell.so \
- "$D/core.o" "$D"/lib*.so -o "$D/lib/arm64-v8a/libcell.so"
+ "$D/core.o" "$D/scanout.o" "$D"/lib*.so -o "$D/lib/arm64-v8a/libcell.so"
 cp build/hello.elf "$D/assets/test.ppc"
 javac -g:none --release 8 -encoding UTF-8 -cp "$ANDROID_JAR" -d "$D/classes" launcher/*.java
 java -cp "${R8_JAR:-$BT/lib/d8.jar}" com.android.tools.r8.D8 --min-api 26 --lib "$ANDROID_JAR" --output "$D" "$D"/classes/org/cellarmlab/player/*.class

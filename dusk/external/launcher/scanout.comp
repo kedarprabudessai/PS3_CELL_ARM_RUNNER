@@ -1,0 +1,7 @@
+#version 450
+layout(local_size_x=16,local_size_y=16) in;
+layout(binding=0,std430) buffer Pixels { uint pixel[]; };
+void main() {
+    uint p = gl_GlobalInvocationID.y * 1280u + gl_GlobalInvocationID.x;
+    pixel[p] = (pixel[p] >> 8) | 0xff000000u;
+}

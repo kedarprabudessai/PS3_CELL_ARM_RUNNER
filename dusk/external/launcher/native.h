@@ -100,6 +100,8 @@ JNIEXPORT jstring JNICALL Java_org_cellarmlab_player_Player_step(JNIEnv *env,jcl
     int valid=buf.width==1280&&buf.height==720&&buf.stride>=1280&&buf.format==1;
     if(valid){
         const U *s=(const U*)(vram+display[flipped-1]);
+        extern int gpu_scanout(const U*,U*,int);
+        if(!gpu_scanout(s,(U*)buf.bits,buf.stride))
         for(int y=0;y<720;y++){
             U *dst=(U*)(buf.bits+4*y*buf.stride);
             for(int x=0;x<1280;x++,s++)dst[x]=(*s>>8)|0xff000000u;

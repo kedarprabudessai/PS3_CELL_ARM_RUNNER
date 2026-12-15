@@ -1,8 +1,14 @@
-# Cell ARM Lab for Android · 0.6.3
+# Cell ARM Lab for Android · 0.6.4
 
 ARM64 Android PS3 runtime and launcher. Imports local PowerPC64 ELFs, unencrypted developer SELFs, or ISO 9660 disc images alongside a prepared ELF, runs them on the project's PowerPC64 PPE/VMX interpreter and 256 MiB RSX 2D/3D software rasterizer, and includes a built-in PowerPC self-test.
 
 The gameplay report below comes from the reference project. See [integration checks](../../../DEVELOPMENT.md) for the scope of local testing.
+
+## 0.6.4 Vulkan output
+
+Install Vulkan development headers and glslangValidator on the build host. Set `VK_INC` to the directory containing `vulkan/vulkan_core.h` if it is outside /usr/include. The build compiles [scanout.comp](scanout.comp) to embedded SPIR-V. The Android system supplies libvulkan.so.
+
+Run `adb logcat -s CellGPU:I CellPlayer:I` during launch. Expect the device name, pixel self-test and first converted frame. [scanout.c](scanout.c) allocates one coherent buffer for the guest process. It waits for compute completion and copies rows to the Android window respecting stride. A failed initialization, pixel comparison or dispatch selects CPU conversion for that process. This round trip can cost more than CPU conversion alone.
 
 ## 0.6.3 device checks
 
@@ -17,7 +23,7 @@ Run `python3 launcher/tests/vertex.py` to check vector and scalar register routi
 Select one local ISO and its separately prepared big-endian PowerPC64 ELF together in **Import game**. The picker pairs them automatically, copies the ELF into private app storage, and keeps a read grant for the local ISO (keep the original ISO in place).
 
 - **Multi-extent ISO 9660 (`/dev_bdvd/`)**: [`disc.h`](disc.h) supports multi-extent files (e.g. `PS3DATAMAIN.OBB`) with up to 8 extents per file and 64 concurrent file handles.
-- **Grand Theft Auto: San Andreas (`BLES02219`)**: Boots on ARM64 Android (Zenfone Max Pro M1, Snapdragon 636) through `PARAM.SFO` inspection, `cellGame`, `sys_fs`, `cellSync2`, `cellAudio` notification queues, LV2 semaphores, `sys_ppu_thread_create`/`join`, controller polling, RSX YUV420 video playback, EULA (`Press X to Continue`), Main Menu, New Game, loading screens, and live 3D Los Santos gameplay with HUD (~3.5–5.5 FPS in 3D). NV40 skinning needs visual validation and audio output is silent.
+- **Grand Theft Auto: San Andreas (`BLES02219`)**: Boots on ARM64 Android (Zenfone Max Pro M1, Snapdragon 636) through `PARAM.SFO` inspection, `cellGame`, `sys_fs`, `cellSync2`, `cellAudio` notification queues, LV2 semaphores, `sys_ppu_thread_create`/`join`, controller polling, RSX YUV420 video playback, EULA (`Press X to Continue`), Main Menu, New Game, loading screens, and live 3D Los Santos gameplay with HUD (historical reference measurement, ~3.5–5.5 FPS in 3D). NV40 skinning needs visual validation and audio output is silent.
 
 ## Play
 

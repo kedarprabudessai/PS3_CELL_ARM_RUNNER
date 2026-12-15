@@ -6,6 +6,22 @@ Start with the smallest test that exercises your change. The current Android run
 
 For the standalone Android app, follow the [library build and test guide](dusk/external/launcher/README.md). The separate guest-specific builds below remain useful for diagnostics.
 
+## 0.6.4 renderer handoff
+
+From `dusk/external`, run the following before changing the rasterizer.
+
+```sh
+python3 launcher/tests/check.py
+python3 launcher/tests/half.py
+python3 launcher/tests/vertex.py
+python3 launcher/tests/raster.py
+sh launcher/build.sh
+```
+
+The raster test runs the production C code with a triangle whose W values are 1, 2 and 4. At the first pixel, the expected texture coordinates are 2/11 and 1/11. Depth stays at 0.5. Color also interpolates during near-plane clipping. The 2D path retains affine coordinates.
+
+The Vulkan test compares every pixel of a deterministic pattern on first use. On the Zenfone Max Pro M1, CellGPU identified Adreno 509 and reported a pass and guest conversion. A correct pixel transfer cannot establish that the guest vertices or textures are correct. Compare captures in the same scene and count posted frames before reporting speed changes.
+
 ## 0.6.1 checks
 
 Use the [launcher build guide](dusk/external/launcher/README.md). Run `python3 dusk/external/launcher/tests/half.py` with a host C compiler and `python3 dusk/external/launcher/tests/check.py` with a JDK. These check binary16 conversions and importer behavior. The archived replay below does not exercise gameplay.
