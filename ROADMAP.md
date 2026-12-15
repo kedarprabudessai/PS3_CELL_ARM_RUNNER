@@ -1,23 +1,21 @@
-# From the Dusk prototype to an emulator
+# Roadmap
 
-The baseline tag is `experiments-01-12`. Keep the previous measurements reproducible as the runtime evolves.
+The baseline regression tag is `experiments-01-12`. Keep `python3 tools/verify.py` and `python3 dusk/external/launcher/tests/check.py` passing as the emulator evolves.
 
-1. **Completed · Separate the loader from Dusk.** [ARM loader checks](dusk/tests/README.md) cover a second guest, zero-filled data, redirected entry and malformed inputs.
-2. **Completed · Build differential tests.** [Experiment 14](dusk/tests/README.md) covers both guest CPUs, memory limits, branches, unsupported words and independent output checks.
-3. **Completed · Model guest services.** [Experiment 15](dusk/SERVICES.md) documents the lab ABI and exercises queued transfers, tag masks and channel suspension across both engines.
-4. **Partial · Expand graphics coverage.** [Orbit 16](dusk/orbit/README.md) checks a small shader subset, depth, texture, camera, saved commands and live presentation. Touch verified on an unlocked phone. Tide connects guest geometry to these features.
-5. **Partial · Integrated guest.** [Tide 17](dusk/tide/README.md) runs a separately assembled lab ELF with touch, simulated gamepad input, audio and live presentation. External controllers and longer sustained loads remain open.
-6. **Partial · External guest execution.** [Experiment 18](dusk/external/README.md) loads test ELFs at runtime, checks descriptor entry, models three system calls and compares SPU worker counts. The homebrew milestone below extends process startup and imports. Disc inspection is read-only.
-7. **Partial · Startup diagnostics.** [Experiment 19](dusk/external/STARTUP.md) supports limited unencrypted SELF fixtures, allocation services and firmware package inspection. Protected retail payloads stop before guest mapping. Later milestones cover selected function imports and process initialization.
-8. **Partial · Process startup.** [Relay 20](dusk/external/relay/README.md) checks cooperative threads, function import bindings, module state and a known-code ARM cache. The homebrew runner adds initial TLS and selected system services. Protected retail startup remains unresolved.
-9. **Completed · Play a homebrew match.** [Cell Lab Frame](dusk/external/STARTUP.md#continuous-ping-pong-on-android) runs Ping Pong with a virtual controller, mapped guest heap and continuous double buffering. Nine frame checksums matched before and after row-copy optimization.
-10. **Partial · Basicwater 3D graphics.** [Cell Lab Flight](dusk/external/STARTUP.md#basicwater-on-android) processes indexed draws in software, displays the aircraft and instruments and accepts touch throttle input. The initial chase view ran at about 3 FPS.
+## Completed Milestones
 
-## Next development tasks
+1. **Separate loader & differential CPU suites** ([`dusk/tests/`](dusk/tests/README.md)): ELF mapping, malformed input checks, and 256 PPE / 256 SPU differential tests.
+2. **Guest services & multi-threaded LV2 scheduler** ([`dusk/external/retail.h`](dusk/external/retail.h)): Cooperative/preemptive PPU threads, mutexes, condvars, semaphores, event queues, `cellSysutil`, `cellSync2`, and `cellAudio` notification queues.
+3. **Standalone Android APK launcher** ([`dusk/external/launcher/`](dusk/external/launcher/README.md)): Self-contained APK build (`libcell.so` + Java UI) with SAF ISO/ELF import, virtual controls, and gamepad support.
+4. **Multi-extent ISO 9660 & 256 MiB RSX VRAM** ([`disc.h`](dusk/external/launcher/disc.h), [`gcm.h`](dusk/external/gcm.h)): Supports large multi-extent assets (such as `PS3DATAMAIN.OBB`) and 256 MiB RSX memory.
+5. **RSX 2D/3D software rasterizer** ([`rsx_draw.h`](dusk/external/rsx_draw.h)): Scanline x-clipped triangles, Z-buffer, near-plane clipping, DXT1/3/5 block cache, Morton swizzle, vertex color modulation, and blending.
+6. **Live 3D retail gameplay (GTA: San Andreas `BLES02219`)**: Boots from intro logos and EULA through menus and loading into live 3D Los Santos gameplay with HUD on ARM64 Android.
 
-1. **Profile a repeatable flight scene.** Measure interpreter, geometry, rasterization and Android presentation separately. Capture a 120-frame Open Sea baseline and verify a throttle change before and after optimization.
-2. **Improve scene accuracy.** Start with near-plane clipping, depth and terrain. Check against a trusted reference from the same guest. Extend texture and shader handling beyond pass-specific approximations.
-3. **Validate flight controls.** Exercise pitch and roll in flight, takeoff, pause and resume. Document missing inputs and audio before claiming full compatibility.
-4. **Protect existing behavior.** Keep the Ping Pong checksums and ARM regression suites passing. Track general module loading and retail startup separately.
+## Next Development Tasks
 
-See the [developer guide](DEVELOPMENT.md) for source entry points, reproduction commands and validation criteria.
+1. **Skeletal / Vertex Program (`vp_prog`) Skinning**: Execute PS3 vertex shader bone-matrix skinning in [`rsx_draw.h`](dusk/external/rsx_draw.h) so animated character meshes render without rigid-transform distortion.
+2. **Hardware OpenGL ES / Vulkan RSX Backend**: Offload 3D triangle rasterization and DXT texture sampling from CPU to Adreno/Mali GPUs to reach 30+ FPS.
+3. **PowerPC64 → ARM64 JIT Recompiler**: Compile hot PPU blocks to native AArch64 machine code (extending [`dusk/external/relay/`](dusk/external/relay/README.md)) to remove interpreter bottlenecks.
+4. **Audio Output (`cellAudio` → Android AudioTrack / AAudio)**: Mix `cellAudio` port buffers into real-time Android PCM playback.
+
+See the [Developer Guide](DEVELOPMENT.md) for source entry points, build prerequisites, and validation commands.
