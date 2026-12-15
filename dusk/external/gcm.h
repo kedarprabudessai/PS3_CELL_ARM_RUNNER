@@ -111,7 +111,7 @@ static int labels(void){
             for(U k=0;k+3<n&&vp_load<512;k+=4,vp_load++)
                 for(U w=0;w<4;w++)vp_prog[vp_load][w]=get(dp+4+4*(k+w));
         }else if(m==0x1ea0&&n>=1){
-            vp_cload=get(dp+4)%468;
+            vp_start=get(dp+4)&511;
         }else if(m==0x1efc&&n>=5){
             vp_cload=get(dp+4)%468;
             for(U k=1;k+3<n&&vp_cload<468;k+=4,vp_cload++)

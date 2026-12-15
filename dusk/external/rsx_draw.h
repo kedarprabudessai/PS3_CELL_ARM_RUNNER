@@ -3,7 +3,7 @@ static U surf_fmt,blend_en,blend_s,blend_d,depth_en,idx_off,idx_dma,rsx_draws,rs
 static U surf_w=1280,surf_h=720;
 static float vp_ox=640.f,vp_oy=360.f,vp_sx=640.f,vp_sy=-360.f;
 static float zbuf[1280*720];
-static U vp_load,vp_cload,vp_log_done;
+static U vp_load,vp_cload,vp_start,vp_log_done;
 static float vp_const[468][4];
 static U vp_prog[512][4];
 static U voff[16],vfmt[16];
@@ -117,7 +117,100 @@ static float rsx_f16(U h){
     U f=(s<<31)|((e+112)<<23)|(m<<13);
     float res;__builtin_memcpy(&res,&f,4);return res;
 }
+static void rsx_vp_attr(U attr,U idx,float *out){
+    out[0]=0.f;out[1]=0.f;out[2]=0.f;out[3]=1.f;
+    if(attr==3){out[0]=1.f;out[1]=1.f;out[2]=1.f;out[3]=1.f;}
+    B *p=rsx_vptr(attr,idx);if(!p)return;
+    U fmt=vfmt[attr],tf=fmt&15,sz=(fmt>>4)&15;if(sz>4)sz=4;
+    for(U k=0;k<sz;k++){
+        if(tf==1)out[k]=(float)(int16_t)half(p+2*k)/32767.f;
+        else if(tf==2)out[k]=rsx_f32(p+4*k);
+        else if(tf==3)out[k]=rsx_f16(half(p+2*k));
+        else if(tf==4)out[k]=(float)p[k]/255.f;
+        else if(tf==5||tf==7)out[k]=(float)(int16_t)half(p+2*k)/4096.f;
+        else if(tf==6)out[k]=(float)p[k];
+    }
+}
+static void rsx_vp_src(U s,float vr[32][4],float vin[16][4],U iidx,const float *cval,int abs_f,float *dst){
+    static const float z4[4]={0.f,0.f,0.f,0.f};
+    U typ=s&3,reg=(s>>2)&0x3f,swz=(s>>8)&0xff,neg=(s>>16)&1;
+    const float *base=typ==1?vr[reg&31]:typ==2?vin[iidx&15]:typ==3?cval:z4;
+    for(int k=0;k<4;k++){
+        float v=base[(swz>>(6-2*k))&3];
+        if(abs_f&&v<0.f)v=-v;
+        if(neg)v=-v;
+        dst[k]=v;
+    }
+}
+static void rsx_vp_exec(U idx,RsxVert *vt){
+    float vr[32][4],vin[16][4],vo[16][4];
+    int a0[4]={0,0,0,0};
+    B vin_ok[16]={0};
+    for(int i=0;i<32;i++)vr[i][0]=vr[i][1]=vr[i][2]=vr[i][3]=0.f;
+    for(int i=0;i<16;i++)vo[i][0]=vo[i][1]=vo[i][2]=vo[i][3]=(i==1)?1.f:0.f;
+    vo[0][3]=1.f;
+    for(U step=0,vpc=vp_start;step<128&&vpc<512;step++,vpc++){
+        U w0=vp_prog[vpc][0],w1=vp_prog[vpc][1],w2=vp_prog[vpc][2],w3=vp_prog[vpc][3];
+        if(!(w0|w1|w2|w3))break;
+        U vop=(w1>>22)&31,sop=(w0>>22)&31;
+        U cidx=(w1>>12)&0x1ff,iidx=(w1>>8)&15;
+        if(w3&2){int ci=(int)cidx+a0[w0&3];cidx=(ci>=0&&ci<468)?(U)ci:0;}
+        else if(cidx>=468)cidx=0;
+        const float *cv=vp_const[cidx];
+        if(!vin_ok[iidx]){rsx_vp_attr(iidx,idx,vin[iidx]);vin_ok[iidx]=1;}
+        U s0=((w1&0xff)<<9)|(w2>>23),s1=(w2>>6)&0x1ffff,s2=((w2&0x3f)<<11)|(w3>>21);
+        float a[4],b[4],c[4],vout[4]={0},sr[4]={0};
+        if(vop){
+            rsx_vp_src(s0,vr,vin,iidx,cv,(w1>>29)&1,a);
+            rsx_vp_src(s1,vr,vin,iidx,cv,(w1>>28)&1,b);
+            rsx_vp_src(s2,vr,vin,iidx,cv,(w1>>27)&1,c);
+            if(vop==1)for(int k=0;k<4;k++)vout[k]=a[k];
+            else if(vop==2)for(int k=0;k<4;k++)vout[k]=a[k]*b[k];
+            else if(vop==3)for(int k=0;k<4;k++)vout[k]=a[k]+c[k];
+            else if(vop==4)for(int k=0;k<4;k++)vout[k]=a[k]*b[k]+c[k];
+            else if(vop==5){float d=a[0]*b[0]+a[1]*b[1]+a[2]*b[2];vout[0]=vout[1]=vout[2]=vout[3]=d;}
+            else if(vop==6){float d=a[0]*b[0]+a[1]*b[1]+a[2]*b[2]+b[3];vout[0]=vout[1]=vout[2]=vout[3]=d;}
+            else if(vop==7){float d=a[0]*b[0]+a[1]*b[1]+a[2]*b[2]+a[3]*b[3];vout[0]=vout[1]=vout[2]=vout[3]=d;}
+            else if(vop==9)for(int k=0;k<4;k++)vout[k]=a[k]<b[k]?a[k]:b[k];
+            else if(vop==10)for(int k=0;k<4;k++)vout[k]=a[k]>b[k]?a[k]:b[k];
+            else if(vop==11)for(int k=0;k<4;k++)vout[k]=a[k]<b[k]?1.f:0.f;
+            else if(vop==12)for(int k=0;k<4;k++)vout[k]=a[k]>=b[k]?1.f:0.f;
+            else if(vop==13){
+                U wm=(w3>>13)&15;
+                for(int k=0;k<4;k++)if(wm&(8>>k)){float fl=a[k];int iv=(int)fl;if((float)iv>fl)iv--;a0[k]=iv;}
+            }
+            else if(vop==14)for(int k=0;k<4;k++){float fl=a[k];int iv=(int)fl;if((float)iv>fl)iv--;vout[k]=fl-(float)iv;}
+            else if(vop==15)for(int k=0;k<4;k++){float fl=a[k];int iv=(int)fl;if((float)iv>fl)iv--;vout[k]=(float)iv;}
+        }
+        if(sop){
+            rsx_vp_src(s2,vr,vin,iidx,cv,(w1>>27)&1,c);
+            float sv=c[0];
+            if(sop==1)sr[0]=sv;
+            else if(sop==2)sr[0]=sv!=0.f?1.f/sv:0.f;
+            else if(sop==3)sr[0]=sv!=0.f?1.f/sv:0.f;
+            else if(sop==4)sr[0]=sv>0.f?1.f/__builtin_sqrtf(sv):0.f;
+            sr[1]=sr[2]=sr[3]=sr[0];
+        }
+        if(vop&&vop!=13){
+            U vdst=(w0>>15)&0x3f,wm=(w3>>13)&15,oreg=(w3>>2)&31;
+            if(vdst<32)for(int k=0;k<4;k++)if(wm&(8>>k))vr[vdst][k]=vout[k];
+            if(oreg<16)for(int k=0;k<4;k++)if(wm&(8>>k))vo[oreg][k]=vout[k];
+        }
+        if(sop){
+            U sdst=(w0>>9)&0x3f,sm=(w3>>9)&15,oreg=(w3>>2)&31;
+            if(sdst<32)for(int k=0;k<4;k++)if(sm&(8>>k))vr[sdst][k]=sr[k];
+            if(oreg<16&&((w0>>15)&0x3f)==63&&!vop)for(int k=0;k<4;k++)if(sm&(8>>k))vo[oreg][k]=sr[k];
+        }
+        if(w3&1)break;
+    }
+    vt->x=vo[0][0];vt->y=vo[0][1];vt->z=vo[0][2];vt->w=vo[0][3];
+    vt->u=vo[7][0];vt->v=vo[7][1];
+    for(int k=0;k<4;k++){float c=vo[1][k]*255.f;vt->c[k]=c<=0.f?0:c>=255.f?255:(B)c;}
+}
 static int rsx_read_vert(U idx,RsxVert *vt,int is3d){
+    if(is3d&&(vfmt[1]&0xf0)&&(vp_prog[vp_start][0]|vp_prog[vp_start][1]|vp_prog[vp_start][2]|vp_prog[vp_start][3])){
+        rsx_vp_exec(idx,vt);return 1;
+    }
     B *p=rsx_vptr(0,idx);if(!p)return 0;
     float px=rsx_f32(p),py=rsx_f32(p+4),pz=rsx_f32(p+8);
     if(is3d){
