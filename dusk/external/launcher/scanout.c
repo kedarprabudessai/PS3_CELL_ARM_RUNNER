@@ -5,6 +5,24 @@ extern int __android_log_print(int,const char*,const char*,...);
 #define LOG(...) __android_log_print(4,"CellGPU",__VA_ARGS__)
 #define CHECK(call) do { VkResult r=(call); if(r){LOG("CPU fallback at %d (%d)",__LINE__,r);return 0;} } while(0)
 enum { pixels=1280*720, bytes=pixels*4 };
+typedef struct {
+    uint32_t pixel[pixels];
+    uint32_t mode,width,height,pitch,format,linear,lequal,alpha;
+    float depth[pixels];
+    uint32_t offsets[3601],refs[262144];
+    float vertices[24576][7];
+    uint32_t texels[1048576];
+} Batch;
+// Word offsets consumed by the flat SSBO in scanout.comp.
+#define WORD_OFFSET(field,index) _Static_assert(__builtin_offsetof(Batch,field)==4*(index),"GPU layout: " #field)
+WORD_OFFSET(mode,921600);
+WORD_OFFSET(depth,921608);
+WORD_OFFSET(offsets,1843208);
+WORD_OFFSET(refs,1846809);
+WORD_OFFSET(vertices,2108953);
+WORD_OFFSET(texels,2280985);
+static Batch *batch;
+static int state;
 static VkDevice dev;
 static VkQueue queue;
 static VkCommandBuffer cmd;
@@ -40,7 +58,7 @@ static int setup(const uint32_t *shader,unsigned length){
     CHECK(vkCreateDevice(gpu,&dc,0,&dev));
     vkGetDeviceQueue(dev,q,0,&queue);
     VkBuffer buffer;
-    VkBufferCreateInfo bc={.sType=VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,.size=bytes,.usage=VK_BUFFER_USAGE_STORAGE_BUFFER_BIT};
+    VkBufferCreateInfo bc={.sType=VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,.size=sizeof(Batch),.usage=VK_BUFFER_USAGE_STORAGE_BUFFER_BIT};
     CHECK(vkCreateBuffer(dev,&bc,0,&buffer));
     VkMemoryRequirements req;
     vkGetBufferMemoryRequirements(dev,buffer,&req);
@@ -51,13 +69,18 @@ static int setup(const uint32_t *shader,unsigned length){
     for(;i<mp.memoryTypeCount;i++)
         if((req.memoryTypeBits&(1u<<i)) && (mp.memoryTypes[i].propertyFlags&flags)==flags)break;
     if(i==mp.memoryTypeCount)return 0;
+    for(uint32_t j=i;j<mp.memoryTypeCount;j++){
+        uint32_t wanted=flags|VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
+        if((req.memoryTypeBits&(1u<<j))&&(mp.memoryTypes[j].propertyFlags&wanted)==wanted){i=j;break;}
+    }
+    LOG("Buffer flags %x",mp.memoryTypes[i].propertyFlags);
     VkDeviceMemory mem;
     VkMemoryAllocateInfo ma={VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,0,req.size,i};
     CHECK(vkAllocateMemory(dev,&ma,0,&mem));
     CHECK(vkBindBufferMemory(dev,buffer,mem,0));
     void *ptr;
-    CHECK(vkMapMemory(dev,mem,0,bytes,0,&ptr));
-    mapped=ptr;
+    CHECK(vkMapMemory(dev,mem,0,sizeof(Batch),0,&ptr));
+    mapped=ptr;batch=ptr;batch->mode=0;
     VkDescriptorSetLayoutBinding binding={0,VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,1,VK_SHADER_STAGE_COMPUTE_BIT,0};
     VkDescriptorSetLayoutCreateInfo lc={VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,0,0,1,&binding};
     VkDescriptorSetLayout layout;
@@ -69,7 +92,7 @@ static int setup(const uint32_t *shader,unsigned length){
     VkDescriptorSetAllocateInfo sa={VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,0,pool,1,&layout};
     VkDescriptorSet set;
     CHECK(vkAllocateDescriptorSets(dev,&sa,&set));
-    VkDescriptorBufferInfo info={buffer,0,bytes};
+    VkDescriptorBufferInfo info={buffer,0,sizeof(Batch)};
     VkWriteDescriptorSet write={VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,0,set,0,0,1,VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,0,&info,0};
     vkUpdateDescriptorSets(dev,1,&write,0,0);
     VkPipelineLayout pl;
@@ -105,18 +128,40 @@ static int prepare(void){
     uint32_t i;
     for(i=0;i<pixels;i++)mapped[i]=i*2654435761u;
     if(!dispatch())return 0;
-    for(i=0;i<pixels;i++)if(mapped[i]!=(((i*2654435761u)>>8)|0xff000000u))return 0;
+    for(i=0;i<pixels;i++)if(mapped[i]!=(((i*2654435761u)>>8)|0xff000000u)){LOG("Mismatch %u got %x mode %u",i,mapped[i],batch->mode);return 0;}
     LOG("921600 pixel self-test passed");
     return 1;
 }
 
 int gpu_scanout(const uint32_t *src,uint32_t *dst,int stride){
-    static int state;
+
     if(!state)state=prepare()?1:-1;
     if(state<0)return 0;
+    batch->mode=0;
     __builtin_memcpy(mapped,src,bytes);
     if(!dispatch()){state=-1;return 0;}
     for(int y=0;y<720;y++)__builtin_memcpy(dst+y*stride,mapped+y*1280,5120);
     if(state==1){LOG("Converted first guest frame");state=2;}
+    return 1;
+}
+
+// Only commit color and depth together after the entire dispatch succeeds.
+int gpu_draw(void *dst,float *z,const void *texture,const uint32_t *cfg,
+             const void *verts,uint32_t count,const uint32_t *offsets,const uint32_t *refs){
+    if(state<=0||count>8192||cfg[7]>sizeof(batch->texels)||offsets[3600]>262144)return 0;
+    batch->mode=1;
+    batch->width=cfg[0];batch->height=cfg[1];batch->pitch=cfg[2];
+    batch->format=cfg[3];batch->linear=cfg[4];batch->lequal=cfg[5];batch->alpha=cfg[6];
+    __builtin_memcpy(batch->pixel,dst,bytes);
+    __builtin_memcpy(batch->depth,z,bytes);
+    __builtin_memcpy(batch->texels,texture,cfg[7]);
+    __builtin_memcpy(batch->vertices,verts,count*3*28);
+    __builtin_memcpy(batch->offsets,offsets,sizeof(batch->offsets));
+    __builtin_memcpy(batch->refs,refs,offsets[3600]*4);
+    if(!dispatch()){state=-1;return 0;}
+    __builtin_memcpy(dst,batch->pixel,bytes);
+    __builtin_memcpy(z,batch->depth,bytes);
+    static unsigned calls;
+    if(++calls==1||calls%100==0)LOG("Textured batches %u, triangles %u, format %x",calls,count,cfg[3]);
     return 1;
 }

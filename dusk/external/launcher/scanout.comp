@@ -1,7 +1,103 @@
 #version 450
 layout(local_size_x=16,local_size_y=16) in;
-layout(binding=0,std430) buffer Pixels { uint pixel[]; };
-void main() {
-    uint p = gl_GlobalInvocationID.y * 1280u + gl_GlobalInvocationID.x;
-    pixel[p] = (pixel[p] >> 8) | 0xff000000u;
+// Same storage layout as Batch in scanout.c. Each invocation owns one pixel.
+struct Vertex {float x,y,z,w,u,v; uint rgba;};
+layout(binding=0,std430) buffer Batch { uint pixel[]; };
+#define mode pixel[921600]
+#define width pixel[921601]
+#define height pixel[921602]
+#define pitch pixel[921603]
+#define format pixel[921604]
+#define linear pixel[921605]
+#define lequal pixel[921606]
+#define alpha pixel[921607]
+#define depth(i) pixel[921608u+(i)]
+#define offsets(i) pixel[1843208u+(i)]
+#define refs(i) pixel[1846809u+(i)]
+#define texels(i) pixel[2280985u+(i)]
+Vertex vertex(uint i){
+    uint p=2108953u+7u*i;
+    return Vertex(uintBitsToFloat(pixel[p]),uintBitsToFloat(pixel[p+1u]),
+        uintBitsToFloat(pixel[p+2u]),uintBitsToFloat(pixel[p+3u]),
+        uintBitsToFloat(pixel[p+4u]),uintBitsToFloat(pixel[p+5u]),pixel[p+6u]);
+}
+uint morton(uint x,uint y,uint w,uint h){
+    uint r=0u,b=1u;
+    for(uint i=1u;i<w||i<h;i<<=1){
+        if(i<w){if((x&i)!=0u)r|=b;b<<=1;}
+        if(i<h){if((y&i)!=0u)r|=b;b<<=1;}
+    }
+    return r;
+}
+uvec3 rgb565(uint c){
+    return (uvec3(c>>11,c>>5,c)&uvec3(31,63,31))*255u/uvec3(31,63,31);
+}
+uvec4 sampleColor(vec2 uv){
+    uvec2 ij=min(uvec2(fract(uv)*vec2(width,height)),uvec2(width,height)-1u);
+    if(format==0x85u){
+        uint pos=linear!=0u?ij.y*pitch+ij.x:morton(ij.x,ij.y,width,height);
+        uint c=texels(pos);
+        return uvec4(c>>8,c>>16,c>>24,c)&255u;
+    }
+    uint k=(ij.y&3u)*4u+(ij.x&3u);
+    ij>>=2;
+    uint blockSize=format==0x86u?2u:4u;
+    uint pos=linear!=0u?ij.y*pitch+ij.x*blockSize:
+        morton(ij.x,ij.y,(width+3u)/4u,(height+3u)/4u)*blockSize;
+    uint base=pos+blockSize-2u;
+    uint pair=texels(base),a=pair&65535u,b=pair>>16;
+    uint index=(texels(base+1u)>>(2u*k))&3u;
+    uvec3 ca=rgb565(a),cb=rgb565(b),rgb=index==0u?ca:cb;
+    uint opacity=255u;
+    if(index>=2u){
+        if(a>b||blockSize==4u)rgb=((4u-index)*ca+(index-1u)*cb)/3u;
+        else if(index==2u)rgb=(ca+cb)/2u;
+        else opacity=0u;
+    }
+    if(format==0x87u)opacity=((texels(pos+k/8u)>>(4u*(k%8u)))&15u)*17u;
+    if(format==0x88u){
+        uint lo=texels(pos),hi=texels(pos+1u),x=lo&255u,y=(lo>>8)&255u;
+        uint shift=16u+k*3u;
+        uint t=shift>=32u?hi>>(shift-32u):(lo>>shift)|(hi<<(32u-shift));
+        t&=7u;
+        if(t<2u)opacity=t==0u?x:y;
+        else if(x>y)opacity=((8u-t)*x+(t-1u)*y)/7u;
+        else if(t>=6u)opacity=t==6u?0u:255u;
+        else opacity=((6u-t)*x+(t-1u)*y)/5u;
+    }
+    return uvec4(rgb,opacity);
+}
+float edge(vec2 a,vec2 b){return a.x*b.y-a.y*b.x;}
+void main(){
+    uvec2 xy=gl_GlobalInvocationID.xy;
+    uint p=xy.y*1280u+xy.x;
+    if(mode==0u){pixel[p]=(pixel[p]>>8)|0xff000000u;return;}
+    uint tile=gl_WorkGroupID.y*80u+gl_WorkGroupID.x;
+    if(offsets(tile)==offsets(tile+1u))return;
+    vec2 point=vec2(xy)+0.5;
+    float z=uintBitsToFloat(depth(p));
+    uint color=pixel[p];
+    for(uint i=offsets(tile);i<offsets(tile+1u);i++){
+        uint j=refs(i)*3u;
+        Vertex a=vertex(j),b=vertex(j+1u),c=vertex(j+2u);
+        vec2 A=vec2(a.x,a.y)-point,B=vec2(b.x,b.y)-point,C=vec2(c.x,c.y)-point;
+        float area=edge(B-A,C-A);
+        if(abs(area)<0.01)continue;
+        vec3 w=vec3(edge(B,C),edge(C,A),edge(A,B))/area;
+        if(any(lessThan(w,vec3(-0.0001))))continue;
+        float d=dot(w,vec3(a.z,b.z,c.z));
+        if(lequal!=0u?d>z:d>=z)continue;
+        w/=vec3(a.w,b.w,c.w);
+        float sum=w.x+w.y+w.z;
+        if(!(sum>0.0))continue;
+        w/=sum;
+        vec2 uv=w.x*vec2(a.u,a.v)+w.y*vec2(b.u,b.v)+w.z*vec2(c.u,c.v);
+        uvec4 tex=sampleColor(uv);
+        vec4 tint=unpackUnorm4x8(a.rgba)*w.x+unpackUnorm4x8(b.rgba)*w.y+unpackUnorm4x8(c.rgba)*w.z;
+        uvec4 modulated=(tex*(uvec4(clamp(tint,0.0,1.0)*255.0+0.5)+1u))>>8;
+        if(alpha==0u?tex.a==0u:modulated.a<(alpha-1u))continue;
+        color=255u|(modulated.r<<8)|(modulated.g<<16)|(modulated.b<<24);
+        z=d;
+    }
+    pixel[p]=color;depth(p)=floatBitsToUint(z);
 }

@@ -19,6 +19,10 @@ Vulkan compute now converts the completed framebuffer. CPU triangle shading uses
 
 Conditional vertex writes and separate address registers restored visible character meshes in the opening airport scene. Two overlapping flat triangles passed coverage and depth checks on Adreno 509. Next compare textured batches against CPU output before routing live draws through the GPU. Validate bone animation across more poses and inspect missing materials and lighting.
 
+## 0.6.10 milestone
+
+A live DXT1 game draw reached Adreno 509 through Vulkan. The shader covers a subset of opaque 720p batches. Cache transformed vertices and DXT blocks within each draw only. The next performance experiment should keep color and depth on the GPU across compatible draws, with synchronization at guest reads or CPU fallback. Compare the same scene and camera before attributing speed changes to any one optimization.
+
 ## Next Development Tasks
 
 1. **Skeletal / Vertex Program (`vp_prog`) Skinning**: Validate the partial NV40 vertex program interpreter and bone-matrix skinning in [`rsx_draw.h`](dusk/external/rsx_draw.h) so animated character meshes render without rigid-transform distortion.

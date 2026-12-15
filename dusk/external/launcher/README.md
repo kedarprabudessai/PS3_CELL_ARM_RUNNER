@@ -1,8 +1,14 @@
-# Cell ARM Lab for Android · 0.6.8
+# Cell ARM Lab for Android · 0.6.10
 
 ARM64 Android PS3 runtime and launcher. Imports local PowerPC64 ELFs, unencrypted developer SELFs, or ISO 9660 disc images alongside a prepared ELF, runs them on the project's PowerPC64 PPE/VMX interpreter and 256 MiB RSX 2D/3D software rasterizer, and includes a built-in PowerPC self-test.
 
 The gameplay report below comes from the reference project. See [integration checks](../../../DEVELOPMENT.md) for the scope of local testing.
+
+## 0.6.10 hybrid rendering
+
+Eligible opaque 3D draws now use a tiled Vulkan compute shader for perspective-correct UVs, texture sampling, vertex modulation, alpha tests and depth. The CPU handles projection and clipping and renders unsupported batches. The 4,096-entry vertex cache and 1,024-block DXT cache expire between draws. This version does not enable the optional 0.6.8 skinning trace.
+
+See [device tests](../../../DEVELOPMENT.md#textured-vulkan-validation) for limits and verification. To update in place use `adb install -r releases/Cell-ARM-Lab-0.6.10-arm64.apk` from the repository root with a matching signing certificate.
 
 ## 0.6.8 character rendering
 

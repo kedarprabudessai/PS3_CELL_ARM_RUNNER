@@ -4,15 +4,13 @@ An ARM64 Android PlayStation 3 emulator and runtime featuring a PowerPC64 PPE/VM
 
 **[Developer Guide](DEVELOPMENT.md)** · **[Android Launcher & Build Guide](dusk/external/launcher/README.md)** · **[Device Tests](dusk/external/STARTUP.md)** · **[Roadmap](ROADMAP.md)**
 
-## Cell ARM Lab 0.6.8
+## Cell ARM Lab 0.6.10
 
-[Signed Android build](releases/Cell-ARM-Lab-0.6.8-arm64.apk) · [Checksums](releases/SHA256SUMS) · [Test and handoff notes](DEVELOPMENT.md)
+[Signed Android build](releases/Cell-ARM-Lab-0.6.10-arm64.apk) · [Checksums](releases/SHA256SUMS) · [Test and handoff notes](DEVELOPMENT.md)
 
-The current APK uses an independent Vulkan compute shader for 720p framebuffer conversion. The CPU still draws triangles, now with perspective-correct texture coordinates and interpolated vertex colors. This build also includes VMX `stvebx`, corrected NV40 register decoding, analog touch and a counter that counts only posted frames. It incorporates [earlier project work through 100b842](https://github.com/kedarprabudessai/PS3_CELL_ARM_RUNNER/commit/100b842).
+The ARM64 player now sends eligible opaque textured 3D draws to an independent tiled Vulkan compute shader. The CPU still handles projection, clipping, blending and unsupported draws. Vertex results and decoded texture blocks are cached within each draw. The base runtime incorporates [earlier project work through 100b842](https://github.com/kedarprabudessai/PS3_CELL_ARM_RUNNER/commit/100b842).
 
-On the Zenfone Max Pro M1 the opening airport scene now shows animated characters and readable subtitles. Fixes include conditional shader writes, independent address registers, byte bone indices, contiguous draw spans and NV40 depth, alpha and blend state. The police scene shows recognizable poses, but a later close-up still stretches an officer mesh, uniforms have patchy textures and the sky and vehicles are overbright. Lighting, material rendering, silent audio and low frame rates remain open issues. Older figures below use a different counter.
-
-The Adreno 509 passed the 921,600-pixel framebuffer comparison. A separate Vulkan compute test matched all 920,320 samples for two overlapping triangles. The game still uses the software rasterizer. See [validation and build flags](DEVELOPMENT.md#068-rsx-validation).
+On a Zenfone Max Pro M1 the game submitted a 364-triangle DXT1 batch to the Adreno 509. Four texture fixtures passed color and depth comparisons. Uniforms and faces improved in the opening police scene. A stretched officer mesh across several shots, overexposed sky and cars, and silent audio remain. Two consecutive 30-frame windows took 14.5 and 37.3 seconds, or about 1.16 posted FPS combined. This is an experimental build. See [device checks and limits](DEVELOPMENT.md#textured-vulkan-validation).
 
 To test a disc, import the local ISO and its matching prepared PowerPC64 ELF together. A standalone ISO is insufficient. No commercial games, firmware or keys are bundled.
 

@@ -145,3 +145,23 @@ For the one-vertex diagnostic used in the signed 0.6.8 build, run `RSX_TRACE_SKI
 The opening airport test read weights and indices correctly but executed both branches of a conditional sign selection. Independent condition lanes and address registers changed the sampled offset from −6 to +6. In the same draw the matrix lookup moved from constant 44 to 56. Keep the per-lane and dual-address fixtures in vertex.py and skinning.py passing. The decoding uses the public [NV40 instruction fields](https://github.com/ps3dev/PSL1GHT/blob/master/tools/cgcomp/include/nv40_vertprog.h).
 
 Texture sampling uses format bit 13 for linear addressing, validates the byte span and resets the DXT cache per draw. Screen-space 2D atlases retain a linear compatibility path because applying the new layout universally scrambled menu glyphs. Check menu text, opening subtitles and 3D materials separately.
+
+## Textured Vulkan validation
+
+From `dusk/external`, build the launcher first to generate the shader and Android link stubs. Run these checks on an ARM64 Android device.
+
+```sh
+python3 launcher/tests/batch.py
+python3 launcher/tests/texture.py
+sh launcher/tests/textured.sh
+adb push build/library/textured /data/local/tmp/cell-textured
+adb shell chmod 755 /data/local/tmp/cell-textured
+adb shell /data/local/tmp/cell-textured
+adb logcat -d -s CellGPU:I CellDraw:I CellPlayer:I
+```
+
+The executable uses the actual Vulkan pipeline with deterministic inputs. It compares projected UVs, depth occlusion and ARGB or compressed texture colors against a scalar reference over 921,600 pixels per format. A separate DXT5 fixture checks an alpha selector split across two words. The host batch test covers tile ordering, overflow fallback and vertex cache invalidation. On Adreno 509 the four full-frame comparisons had zero mismatches and the alpha boundary test passed.
+
+The player clips and projects vertices on the CPU. For eligible textured draws it bins screen triangles into 16×16 tiles and processes each pixel in guest submission order. Limits include 720p targets with 5120-byte pitch, opaque depth-writing lists or strips, less or less-equal comparison, and at most 256 triangles in a tile. Unsupported or small draws use CPU rendering. Thresholds in rsx_batch.h are heuristics. The first eligible upload uses a lower threshold for device verification. This backend copies color and depth both ways and waits for the queue after each dispatch. Inspect transfer and synchronization cost before lowering thresholds.
+
+Use the guest PID when checking logs so standalone fixture submissions cannot be mistaken for in-game draws. CellGPU logs the first batch and every hundredth thereafter. CellDraw reports cache counts per roughly one million references and elapsed time for groups of 10,000 draws, including skipped calls. Frame counts refer to posted frames. A cache hit percentage does not measure the frame-rate improvement.

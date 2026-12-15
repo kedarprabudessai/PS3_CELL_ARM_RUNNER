@@ -10,7 +10,15 @@ static U vp_prog[512][4];
 static U voff[16],vfmt[16];
 static const B *dxt_cache_blk,*dxt_cache_tp;
 static U dxt_cache_fmt,dxt_cache_bx=~0u,dxt_cache_by=~0u;
-static B dxt_cache_px[16][4];
+// Hold a working set of decoded 4x4 blocks. The generation changes on
+// every draw because the guest may have replaced data at the same address.
+static struct {U generation,offset; B rgba[16][4];} dxt_lines[1024];
+static U dxt_generation;
+static B (*dxt_cache_px)[4];
+static void dxt_begin(void){
+    dxt_cache_tp=dxt_cache_blk=0;
+    if(!++dxt_generation){__builtin_memset(dxt_lines,0,sizeof(dxt_lines));dxt_generation=1;}
+}
 static U rsx_morton(U x,U y,U w,U h){
     if(w==h&&(w&(w-1))==0){
         x=(x|(x<<8))&0x00FF00FFu;x=(x|(x<<4))&0x0F0F0F0Fu;x=(x|(x<<2))&0x33333333u;x=(x|(x<<1))&0x55555555u;
@@ -102,7 +110,14 @@ static void rsx_sample(const B *tp,U fmt,U w,U h,U pitch,float u,float v,B *argb
             U boff=lin?(by*(pitch?pitch:bw*bsz)+bx*bsz):(rsx_morton(bx,by,bw,bh)*bsz);
             const B *blk=tp+boff;
             if(blk!=dxt_cache_blk||base_fmt!=dxt_cache_fmt){
-                rsx_dxt_decode_block(blk,base_fmt);
+                U slot=(bx+by*67u)&1023;
+                dxt_cache_px=dxt_lines[slot].rgba;
+                if(!dxt_generation||dxt_lines[slot].generation!=dxt_generation||
+                   dxt_lines[slot].offset!=boff||tp!=dxt_cache_tp||base_fmt!=dxt_cache_fmt){
+                    rsx_dxt_decode_block(blk,base_fmt);
+                    dxt_lines[slot].offset=boff;
+                    dxt_lines[slot].generation=dxt_generation;
+                }
                 dxt_cache_blk=blk;dxt_cache_fmt=base_fmt;
             }
             dxt_cache_tp=tp;dxt_cache_bx=bx;dxt_cache_by=by;
@@ -246,7 +261,7 @@ static void rsx_vp_exec(U idx,RsxVert *vt){
     vt->u=vo[7][0];vt->v=vo[7][1];
     for(int k=0;k<4;k++){float c=vo[1][k]*255.f;vt->c[k]=c<=0.f?0:c>=255.f?255:(B)c;}
 }
-static int rsx_read_vert(U idx,RsxVert *vt,int is3d){
+static int rsx_read_vertex(U idx,RsxVert *vt,int is3d){
     if(is3d&&(vfmt[1]&0xf0)&&(vp_prog[vp_start][0]|vp_prog[vp_start][1]|vp_prog[vp_start][2]|vp_prog[vp_start][3])){
         rsx_vp_exec(idx,vt);return 1;
     }
@@ -287,6 +302,23 @@ static int rsx_read_vert(U idx,RsxVert *vt,int is3d){
     }else{vt->u=0.f;vt->v=0.f;}
     return 1;
 }
+// Reuse transformed vertices only within this draw's immutable shader state.
+static U draw_epoch,cache_hits,cache_misses;
+static struct {U epoch,index; RsxVert v;} post_transform[4096];
+static int rsx_read_vert(U idx,RsxVert *out,int is3d){
+    if(!is3d)return rsx_read_vertex(idx,out,0);
+    U slot=idx&4095;
+    if(post_transform[slot].epoch==draw_epoch&&post_transform[slot].index==idx){
+        *out=post_transform[slot].v;cache_hits++;return 1;
+    }
+    if(!rsx_read_vertex(idx,out,1))return 0;
+    post_transform[slot].epoch=draw_epoch;post_transform[slot].index=idx;
+    post_transform[slot].v=*out;cache_misses++;
+    return 1;
+}
+#ifdef LIBRARY_APP
+#include "rsx_batch.h"
+#endif
 static void rsx_tri_screen(const RsxVert *v0,const RsxVert *v1,const RsxVert *v2,
                            const B *tp,U tfmt,U tw,U th,U tpitch,int is3d){
     if(surf_off>VRAM_SIZE-5120*720)return;
@@ -302,6 +334,15 @@ static void rsx_tri_screen(const RsxVert *v0,const RsxVert *v1,const RsxVert *v2
     int maxy=(int)(y0>y1?(y0>y2?y0:y2):(y1>y2?y1:y2))+1;
     if(minx<0)minx=0;if(miny<0)miny=0;if(maxx>(int)surf_w)maxx=(int)surf_w;if(maxy>(int)surf_h)maxy=(int)surf_h;
     if(minx>=maxx||miny>=maxy)return;
+#ifdef LIBRARY_APP
+    if(gathering){
+        U i=projected_count++;
+        projected[i][0]=*v0;projected[i][1]=*v1;projected[i][2]=*v2;
+        bounds[i].left=minx/16;bounds[i].right=(maxx-1)/16;
+        bounds[i].top=miny/16;bounds[i].bottom=(maxy-1)/16;
+        return;
+    }
+#endif
     U pitch=surf_pitch?surf_pitch:5120;
     float dw0_dx=(y1-y2)*inv,dw1_dx=(y2-y0)*inv;
     float dw0_dy=(x2-x1)*inv,dw1_dy=(x0-x2)*inv;
@@ -310,6 +351,9 @@ static void rsx_tri_screen(const RsxVert *v0,const RsxVert *v1,const RsxVert *v2
     float w1_row=((x2-px0)*(y0-py0)-(y2-py0)*(x0-px0))*inv;
     float iw0=is3d?1.f/v0->w:1.f,iw1=is3d?1.f/v1->w:1.f,iw2=is3d?1.f/v2->w:1.f;
     float dw2_dx=-dw0_dx-dw1_dx;
+    U c0,c1,c2;
+    __builtin_memcpy(&c0,v0->c,4);__builtin_memcpy(&c1,v1->c,4);__builtin_memcpy(&c2,v2->c,4);
+    int white=c0==~0u&&c1==~0u&&c2==~0u;
     int step=(is3d&&rsx_coarse_3d)?2:1;
     for(int y=miny;y<maxy;y+=step,w0_row+=dw0_dy*step,w1_row+=dw1_dy*step){
         float w_a[3]={w0_row,w1_row,1.0f-w0_row-w1_row},d_a[3]={dw0_dx,dw1_dx,dw2_dx};
@@ -341,7 +385,7 @@ static void rsx_tri_screen(const RsxVert *v0,const RsxVert *v1,const RsxVert *v2
             B tc[4]={255,255,255,255};
             if(tp)rsx_sample(tp,tfmt,tw,th,tpitch,
                 a0*v0->u+a1*v1->u+a2*v2->u,a0*v0->v+a1*v1->v+a2*v2->v,tc);
-            for(int k=0;k<((blend_en||alpha_en)?4:3);k++){
+            if(!white)for(int k=0;k<((blend_en||alpha_en)?4:3);k++){
                 float f=a0*v0->c[k]+a1*v1->c[k]+a2*v2->c[k];
                 U c=f<=0?0:f>=255?255:(U)(f+.5f);
                 int channel=(k+1)&3;
@@ -430,7 +474,7 @@ static U rsx_vidx(U pos,int indexed){
     else if(idx_off+pos*sz<=VRAM_SIZE-sz)p=vram+idx_off+pos*sz;
     return p?(is16?half(p):get(p)):0;
 }
-static void rsx_draw(U first,U count,int indexed){
+static void rsx_draw_impl(U first,U count,int indexed){
     if(count<3||count>2047*256)return;
     int is3d=(vp_const[2][3]<-0.5f&&vfmt[0]!=0x1c32&&surf_off!=display[0]&&surf_off!=display[1]);
     if(rsx_skip_draw){rsx_tris++;if(is3d)rsx_3d_tris++;return;}
@@ -456,9 +500,27 @@ static void rsx_draw(U first,U count,int indexed){
     // The legacy screen-space path uses linear 2D atlases. Keep its addressing
     // separate until the texture upload and remap methods are fully modeled.
     if(!is3d && ((tfmt>>4)&15)==2)tfmt|=1u<<13;
+    // Packed DXT assets use consecutive rows of compressed blocks.
+    // Non-linear descriptors do not supply a linear row pitch.
+    if(base_fmt>=0x86&&base_fmt<=0x88&&!(tfmt&(1u<<13))){
+        tfmt|=1u<<13;tpitch=0;
+    }
     U tbytes=rsx_texture_span(tfmt,tw,th,tpitch);
-    dxt_cache_tp=dxt_cache_blk=0;
+    dxt_begin();
     const B *tp=tbytes?rsx_tex_base(0,tbytes):0;
+    if(!++draw_epoch){
+        __builtin_memset(post_transform,0,sizeof(post_transform));draw_epoch=1;
+    }
+#ifdef LIBRARY_APP
+    projected_count=0;
+    // Clipping can produce at most two triangles per strip vertex.
+    gathering=is3d&&count<=4096&&(prim_mode==5||prim_mode==6)&&tp&&
+        tbytes<=4194304&&base_fmt>=0x85&&base_fmt<=0x88&&
+        surf_w==1280&&surf_h==720&&surf_pitch==5120&&
+        !blend_en&&depth_en&&depth_write&&(depth_func==0x201||depth_func==0x203)&&
+        (!alpha_en||alpha_func==0x204||alpha_func==0x206)&&
+        ((L)tp+tbytes<=(L)(vram+surf_off)||(L)tp>=(L)(vram+surf_off)+5120*720);
+#endif
     RsxVert v0,v1,v2;
     if(prim_mode==5){
         for(U i=0;i+2<count;i+=3){
@@ -488,5 +550,40 @@ static void rsx_draw(U first,U count,int indexed){
             }
         }
     }
+#ifdef LIBRARY_APP
+    if(gathering){
+        gathering=0;
+        if(!submit_batch(tp,tfmt,tw,th,tpitch,tbytes)){
+            rsx_tris-=projected_count;
+            for(U i=0;i<projected_count;i++)
+                rsx_tri_screen(projected[i],projected[i]+1,projected[i]+2,tp,tfmt,tw,th,tpitch,1);
+        }
+    }
+    if(is3d&&cache_hits+cache_misses>=1000000){
+        extern int __android_log_print(int,const char*,const char*,...);
+        __android_log_print(4,"CellDraw","Vertex cache %u hits %u misses, surface %ux%u pitch %u texture %x",cache_hits,cache_misses,surf_w,surf_h,surf_pitch,tfmt);
+        cache_hits=cache_misses=0;
+    }
+#endif
     (void)indexed;
+}
+
+static void rsx_draw(U first,U count,int indexed){
+#ifdef LIBRARY_APP
+    extern int clock_gettime(int,L*);
+    extern int __android_log_print(int,const char*,const char*,...);
+    static L elapsed;
+    static U draws;
+    L start[2],end[2];
+    clock_gettime(1,start);
+#endif
+    rsx_draw_impl(first,count,indexed);
+#ifdef LIBRARY_APP
+    clock_gettime(1,end);
+    elapsed+=(end[0]-start[0])*1000000000L+end[1]-start[1];
+    if(++draws==10000){
+        __android_log_print(4,"CellDraw","10000 draws: %ld ms",elapsed/1000000L);
+        draws=0;elapsed=0;
+    }
+#endif
 }
