@@ -23,9 +23,13 @@ WORD_OFFSET(vertices,2108953);
 WORD_OFFSET(texels,2280985);
 static Batch *batch;
 static int state;
-static void *resident_color;
-static float *resident_depth;
-void gpu_invalidate(void){resident_color=0;resident_depth=0;}
+static void *resident_color,*dirty_color;
+static float *resident_depth,*dirty_depth;
+void gpu_sync(void){
+    if(dirty_color){__builtin_memcpy(dirty_color,batch->pixel,bytes);dirty_color=0;}
+    if(dirty_depth){__builtin_memcpy(dirty_depth,batch->depth,bytes);dirty_depth=0;}
+}
+void gpu_invalidate(void){gpu_sync();resident_color=0;resident_depth=0;}
 static VkDevice dev;
 static VkQueue queue;
 static VkCommandBuffer cmd;
@@ -159,6 +163,7 @@ int gpu_draw(void *dst,float *z,const void *texture,const uint32_t *cfg,
     static unsigned reused;
     if(resident_color==dst&&resident_depth==z)reused++;
     else{
+        gpu_sync();
         __builtin_memcpy(batch->pixel,dst,bytes);
         __builtin_memcpy(batch->depth,z,bytes);
     }
@@ -167,9 +172,7 @@ int gpu_draw(void *dst,float *z,const void *texture,const uint32_t *cfg,
     __builtin_memcpy(batch->offsets,offsets,sizeof(batch->offsets));
     __builtin_memcpy(batch->refs,refs,offsets[3600]*4);
     if(!dispatch()){state=-1;return 0;}
-    resident_color=dst;resident_depth=z;
-    __builtin_memcpy(dst,batch->pixel,bytes);
-    __builtin_memcpy(z,batch->depth,bytes);
+    resident_color=dst;resident_depth=z;dirty_color=dst;dirty_depth=z;
     static unsigned calls;
     if(++calls==1||calls%100==0)LOG("Textured batches %u, triangles %u, format %x reused %u",calls,count,cfg[3],reused);
     return 1;

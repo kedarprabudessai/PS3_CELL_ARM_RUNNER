@@ -319,12 +319,16 @@ static int rsx_read_vert(U idx,RsxVert *out,int is3d){
 #ifdef LIBRARY_APP
 #include "rsx_batch.h"
 extern void gpu_invalidate(void);
+extern void gpu_sync(void);
 #endif
 static void rsx_tri_screen(const RsxVert *v0,const RsxVert *v1,const RsxVert *v2,
                            const B *tp,U tfmt,U tw,U th,U tpitch,int is3d){
     if(surf_off>VRAM_SIZE-5120*720)return;
     rsx_tris++;
     if(rsx_skip_draw)return;
+#ifdef LIBRARY_APP
+    gpu_sync();
+#endif
     float x0=v0->x,y0=v0->y,x1=v1->x,y1=v1->y,x2=v2->x,y2=v2->y;
     float area=(x1-x0)*(y2-y0)-(y1-y0)*(x2-x0);
     if(area>-0.01f&&area<0.01f)return;
