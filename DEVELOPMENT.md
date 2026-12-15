@@ -118,3 +118,30 @@ If the CLI reports a stop, record the last import, PC and instruction word befor
 - For Ping Pong, build with `PAD_SMOKE_TEST=1 HOMEBREW_HIGH=1 sh build.sh` and run the homebrew probe. Check 2,600 flips and the nine published checksums. Rebuild without PAD_SMOKE_TEST before probing Flight.
 - For Flight, verify initialization, at least 120 consecutive frames and a throttle change. Record the scene, device, build and frame intervals. Current logs report ten frames per interval after the initial sample. Divide 10,000 by elapsed milliseconds for FPS.
 - Before opening a pull request, run the replay and relevant device tests, inspect `git diff --cached --stat` and run `git diff --cached --check`. Share summarized results and limitations. Exclude private paths, device IDs, logs, game data, firmware, APKs and signing material.
+
+## 0.6.8 RSX validation
+
+Run the following from `dusk/external` after the launcher build. The device fixture uses the same Vulkan setup and generated link stubs as the player.
+
+```sh
+for test in check half vertex raster ranges skinning texture; do
+    python3 "launcher/tests/$test.py" || exit 1
+done
+sh launcher/tests/triangles.sh
+adb push build/library/triangles /data/local/tmp/cell-triangles
+adb shell chmod 755 /data/local/tmp/cell-triangles
+adb shell /data/local/tmp/cell-triangles
+adb logcat -d -s CellGPU:I CellDraw:I CellPlayer:I
+```
+
+The standalone Vulkan fixture draws two overlapping flat triangles in opposite winding order. It checks all 1280 × 719 pixels against an independent integer coverage and depth oracle. The input vertices occupy part of the remaining row of storage. On Adreno 509 there were zero mismatches. The fixture does not exercise texture mapping, guest shaders, blending or hardware triangle rasterization. The player still uses CPU triangles and Vulkan framebuffer conversion.
+
+During a retail run, CellDraw records up to 32 distinct combinations of vertex layout and shader state. BLES02219 used attribute 7 formats 0x2c47 and 0x2847. These are four bytes per vertex, with strides of 44 and 40 bytes respectively. The skinning fixture exercises all four byte lanes through address register loads and indexed constant reads. Check the actual pose separately.
+
+Register layout reference: [PSL1GHT NV40 definitions](https://github.com/ps3dev/PSL1GHT/blob/master/ppu/include/rsx/nv40.h). Draw packets now join adjacent spans within one packet. Strip continuation across separate packets remains untested.
+
+For the one-vertex diagnostic used in the signed 0.6.8 build, run `RSX_TRACE_SKIN=1 sh launcher/build.sh` and inspect `adb logcat -s CellSkin:I`. Omit the variable for a quiet build. The trace prints the arithmetic result even when the enabled mask is zero. Only enabled lanes commit.
+
+The opening airport test read weights and indices correctly but executed both branches of a conditional sign selection. Independent condition lanes and address registers changed the sampled offset from −6 to +6. In the same draw the matrix lookup moved from constant 44 to 56. Keep the per-lane and dual-address fixtures in vertex.py and skinning.py passing. The decoding uses the public [NV40 instruction fields](https://github.com/ps3dev/PSL1GHT/blob/master/tools/cgcomp/include/nv40_vertprog.h).
+
+Texture sampling uses format bit 13 for linear addressing, validates the byte span and resets the DXT cache per draw. Screen-space 2D atlases retain a linear compatibility path because applying the new layout universally scrambled menu glyphs. Check menu text, opening subtitles and 3D materials separately.

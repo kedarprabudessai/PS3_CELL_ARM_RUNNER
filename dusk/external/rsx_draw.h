@@ -1,5 +1,6 @@
 // Software RSX 2D/3D textured triangle rasterizer for CELL-ARM-Lab.
 static U surf_fmt,blend_en,blend_s,blend_d,depth_en,idx_off,idx_dma,rsx_draws,rsx_tris,rsx_3d_tris,rsx_px,rsx_skip_draw,rsx_coarse_3d,rsx_idx_draws;
+#include "rsx_state.h"
 static U surf_w=1280,surf_h=720;
 static float vp_ox=640.f,vp_oy=360.f,vp_sx=640.f,vp_sy=-360.f;
 static float zbuf[1280*720];
@@ -69,12 +70,25 @@ static B *rsx_tex_base(U i,U bytes){
     }
     return (tex_off[i]<=VRAM_SIZE&&bytes<=VRAM_SIZE-tex_off[i])?vram+tex_off[i]:0;
 }
+static U rsx_texture_span(U fmt,U w,U h,U pitch){
+    if(!w||!h||w>2048||h>2048)return 0;
+    U base=(fmt>>8)&0x9f;
+    U bytes=base==0x81?1:base==0x85?4:base==0x86?8:(base==0x87||base==0x88)?16:0;
+    if(!bytes)return 0;
+    if(bytes>=8){w=(w+3)/4;h=(h+3)/4;}
+    if(fmt&(1u<<13)){
+        if(!pitch)pitch=w*bytes;
+        if(pitch<w*bytes||pitch>0xfffff)return 0;
+        return (h-1)*pitch+w*bytes;
+    }
+    return (rsx_morton(w-1,h-1,w,h)+1)*bytes;
+}
 static void rsx_sample(const B *tp,U fmt,U w,U h,U pitch,float u,float v,B *argb){
     if(u<0.f||u>=1.f){int ui=(int)u;u-=ui;if(u<0.f)u+=1.f;}
     if(v<0.f||v>=1.f){int vi=(int)v;v-=vi;if(v<0.f)v+=1.f;}
     U px=(U)(u*(float)w);if(px>=w)px=w-1;
     U py=(U)(v*(float)h);if(py>=h)py=h-1;
-    U base_fmt=(fmt>>8)&0x9f,lin=(fmt>>5)&1;
+    U base_fmt=(fmt>>8)&0x9f,lin=(fmt>>13)&1;
     if(base_fmt==0x85){
         U off=lin?(py*(pitch?pitch:w*4)+px*4):(rsx_morton(px,py,w,h)*4);
         __builtin_memcpy(argb,tp+off,4);
@@ -122,7 +136,8 @@ static void rsx_vp_attr(U attr,U idx,float *out){
         else if(tf==2)out[k]=rsx_f32(p+4*k);
         else if(tf==3)out[k]=rsx_f16(half(p+2*k));
         else if(tf==4)out[k]=(float)p[k]/255.f;
-        else if(tf==5||tf==7)out[k]=(float)(int16_t)half(p+2*k)/4096.f;
+        else if(tf==5)out[k]=(float)(int16_t)half(p+2*k);
+        else if(tf==7)out[k]=(float)p[k];
         else if(tf==6)out[k]=(float)p[k];
     }
 }
@@ -138,8 +153,20 @@ static void rsx_vp_src(U s,float vr[32][4],float vin[16][4],U iidx,const float *
     }
 }
 static void rsx_vp_exec(U idx,RsxVert *vt){
+#if defined(LIBRARY_APP) && defined(RSX_TRACE_SKIN)
+    extern int __android_log_print(int,const char*,const char*,...);
+    static U sampled;
+    int trace=(vfmt[7]&255)==0x47 && sampled<1;
+    if(trace){
+        sampled++;
+        float indices[4],weights[4];
+        rsx_vp_attr(7,idx,indices);rsx_vp_attr(1,idx,weights);
+        __android_log_print(4,"CellSkin","idx %u bones %g %g %g %g weights %g %g %g %g",idx,indices[0],indices[1],indices[2],indices[3],weights[0],weights[1],weights[2],weights[3]);
+    }
+#endif
     float vr[32][4],vin[16][4],vo[16][4];
-    int a0[4]={0,0,0,0};
+    int address[2][4]={{0}};
+    float condition[2][4]={{0}};
     B vin_ok[16]={0};
     for(int i=0;i<32;i++)vr[i][0]=vr[i][1]=vr[i][2]=vr[i][3]=0.f;
     for(int i=0;i<16;i++)vo[i][0]=vo[i][1]=vo[i][2]=vo[i][3]=(i==1)?1.f:0.f;
@@ -147,6 +174,17 @@ static void rsx_vp_exec(U idx,RsxVert *vt){
     for(U step=0,vpc=vp_start;step<128&&vpc<512;step++,vpc++){
         U w0=vp_prog[vpc][0],w1=vp_prog[vpc][1],w2=vp_prog[vpc][2],w3=vp_prog[vpc][3];
         if(!(w0|w1|w2|w3))break;
+        int *a0=address[(w0>>24)&1];
+        float *cc=condition[(w0>>25)&1];
+        U enabled=15;
+        if(w0&(1u<<13)){
+            U comparison=(w0>>10)&7;
+            for(int k=0;k<4;k++){
+                float code=cc[(w0>>(8-2*k))&3];
+                U flag=code<0?1:code==0?2:4;
+                if(!(comparison&flag))enabled&=~(8u>>k);
+            }
+        }
         U vop=(w1>>22)&31,sop=w1>>27;
         U cidx=(w1>>12)&0x3ff,iidx=(w1>>8)&15;
         if(w3&2){int ci=(int)cidx+a0[w0&3];cidx=(ci>=0&&ci<468)?(U)ci:0;}
@@ -171,8 +209,9 @@ static void rsx_vp_exec(U idx,RsxVert *vt){
             else if(vop==11)for(int k=0;k<4;k++)vout[k]=a[k]<b[k]?1.f:0.f;
             else if(vop==12)for(int k=0;k<4;k++)vout[k]=a[k]>=b[k]?1.f:0.f;
             else if(vop==13){
-                U wm=(w3>>13)&15;
-                for(int k=0;k<4;k++)if(wm&(8>>k)){float fl=a[k];int iv=(int)fl;if((float)iv>fl)iv--;a0[k]=iv;}
+                U wm=(w3>>13)&enabled;
+                int *target=address[(w0>>15)&1];
+                for(int k=0;k<4;k++)if(wm&(8>>k)){float fl=a[k];int iv=(int)fl;if((float)iv>fl)iv--;target[k]=iv;}
             }
             else if(vop==14)for(int k=0;k<4;k++){float fl=a[k];int iv=(int)fl;if((float)iv>fl)iv--;vout[k]=fl-(float)iv;}
             else if(vop==15)for(int k=0;k<4;k++){float fl=a[k];int iv=(int)fl;if((float)iv>fl)iv--;vout[k]=(float)iv;}
@@ -186,13 +225,18 @@ static void rsx_vp_exec(U idx,RsxVert *vt){
             else if(sop==4)sr[0]=sv>0.f?1.f/__builtin_sqrtf(sv):0.f;
             sr[1]=sr[2]=sr[3]=sr[0];
         }
+#if defined(LIBRARY_APP) && defined(RSX_TRACE_SKIN)
+        if(trace)__android_log_print(4,"CellSkin","%u op %u/%u attr %u const %u relative %u addr %d mask %x enabled %x temp %u out %u result %.3g %.3g %.3g %.3g",step,vop,sop,iidx,cidx,(w3>>1)&1,a0[w0&3],(w3>>13)&15,enabled,(w0>>15)&63,(w3>>2)&31,vout[0],vout[1],vout[2],vout[3]);
+#endif
         if(vop&&vop!=13){
-            U vdst=(w0>>15)&0x3f,wm=(w3>>13)&15,oreg=(w3>>2)&31;
+            U vdst=(w0>>15)&0x3f,wm=(w3>>13)&enabled,oreg=(w3>>2)&31;
+            if(w0&(1u<<14))for(int k=0;k<4;k++)if(wm&(8>>k))cc[k]=vout[k];
             if(vdst<32)for(int k=0;k<4;k++)if(wm&(8>>k))vr[vdst][k]=vout[k];
             if(oreg<16&&(w0&(1u<<30)))for(int k=0;k<4;k++)if(wm&(8>>k))vo[oreg][k]=vout[k];
         }
         if(sop){
-            U sdst=(w3>>7)&0x3f,sm=(w3>>17)&15,oreg=(w3>>2)&31;
+            U sdst=(w3>>7)&0x3f,sm=(w3>>17)&enabled,oreg=(w3>>2)&31;
+            if(w0&(1u<<29))for(int k=0;k<4;k++)if(sm&(8>>k))cc[k]=sr[k];
             if(sdst<32)for(int k=0;k<4;k++)if(sm&(8>>k))vr[sdst][k]=sr[k];
             if(oreg<16&&!(w0&(1u<<30)))for(int k=0;k<4;k++)if(sm&(8>>k))vo[oreg][k]=sr[k];
         }
@@ -237,7 +281,8 @@ static int rsx_read_vert(U idx,RsxVert *vt,int is3d){
         U tf=vfmt[8]&15;
         if(tf==2){vt->u=rsx_f32(tp);vt->v=rsx_f32(tp+4);}
         else if(tf==3){vt->u=rsx_f16(half(tp));vt->v=rsx_f16(half(tp+2));}
-        else if(tf==5||tf==7){vt->u=(int16_t)half(tp)/4096.f;vt->v=(int16_t)half(tp+2)/4096.f;}
+        else if(tf==7){vt->u=tp[0];vt->v=tp[1];}
+        else if(tf==5){vt->u=(int16_t)half(tp)/4096.f;vt->v=(int16_t)half(tp+2)/4096.f;}
         else{vt->u=0.f;vt->v=0.f;}
     }else{vt->u=0.f;vt->v=0.f;}
     return 1;
@@ -285,7 +330,7 @@ static void rsx_tri_screen(const RsxVert *v0,const RsxVert *v1,const RsxVert *v2
             float a0=w0_row+dx*dw0_dx,a1=w1_row+dx*dw1_dx,a2=1.f-a0-a1;
             // Depth is already divided by W. Only varying attributes need correction.
             float pz=a0*v0->z+a1*v1->z+a2*v2->z;
-            if(depth_en&&is3d&&pz>=zrow[x])continue;
+            if(depth_en&&is3d&&!rsx_compare(depth_func,pz,zrow[x]))continue;
             if(is3d){
                 a0*=iw0;a1*=iw1;a2*=iw2;
                 float sum=a0+a1+a2;
@@ -296,18 +341,19 @@ static void rsx_tri_screen(const RsxVert *v0,const RsxVert *v1,const RsxVert *v2
             B tc[4]={255,255,255,255};
             if(tp)rsx_sample(tp,tfmt,tw,th,tpitch,
                 a0*v0->u+a1*v1->u+a2*v2->u,a0*v0->v+a1*v1->v+a2*v2->v,tc);
-            for(int k=0;k<(blend_en?4:3);k++){
+            for(int k=0;k<((blend_en||alpha_en)?4:3);k++){
                 float f=a0*v0->c[k]+a1*v1->c[k]+a2*v2->c[k];
                 U c=f<=0?0:f>=255?255:(U)(f+.5f);
                 int channel=(k+1)&3;
                 tc[channel]=(B)((tc[channel]*(c+1))>>8);
             }
             U a=tc[0];
+            if(alpha_en&&!rsx_compare(alpha_func,a,alpha_ref))continue;
             if(blend_en){
                 if(blend_s!=1&&!a)continue;
                 if((blend_d==1||blend_d==0x0301)&&!(tc[1]|tc[2]|tc[3]))continue;
-            }else if(tp&&!a)continue;
-            if(depth_en&&is3d&&!blend_en)zrow[x]=pz;
+            }else if(tp&&!a&&!alpha_en)continue;
+            if(depth_en&&is3d&&depth_write)zrow[x]=pz;
             rsx_px++;
             B *dst=row+x*4;
             if(!blend_en||(a==255&&blend_d!=1&&blend_s!=1&&blend_d!=0x0301)){
@@ -385,9 +431,21 @@ static U rsx_vidx(U pos,int indexed){
     return p?(is16?half(p):get(p)):0;
 }
 static void rsx_draw(U first,U count,int indexed){
-    if(count<3||count>4096)return;
+    if(count<3||count>2047*256)return;
     int is3d=(vp_const[2][3]<-0.5f&&vfmt[0]!=0x1c32&&surf_off!=display[0]&&surf_off!=display[1]);
     if(rsx_skip_draw){rsx_tris++;if(is3d)rsx_3d_tris++;return;}
+#ifdef LIBRARY_APP
+    if(is3d){
+        extern int __android_log_print(int,const char*,const char*,...);
+        static U seen[32],num;
+        U key=vfmt[0]^(vfmt[1]<<16)^vp_prog[vp_start][1]^prim_mode;
+        U j=0;while(j<num&&seen[j]!=key)j++;
+        if(j==num&&num<32){
+            seen[num++]=key;
+            __android_log_print(4,"CellDraw","prim %u n %u fmt %x %x %x %x %x %x vp %u depth %u %x %u blend %u %x %x",prim_mode,count,vfmt[0],vfmt[1],vfmt[2],vfmt[3],vfmt[7],vfmt[8],vp_start,depth_en,depth_func,depth_write,blend_en,blend_s,blend_d);
+        }
+    }
+#endif
     if(indexed)rsx_idx_draws++;else rsx_draws++;
     U tw=tex_wh[0]>>16,th=tex_wh[0]&0xffff,tfmt=tex_fmt[0],tpitch=tex_pitch[0];
     U base_fmt=(tfmt>>8)&0x9f;
@@ -395,13 +453,11 @@ static void rsx_draw(U first,U count,int indexed){
         __builtin_memcpy(vram+surf_off,vram+0xdc8000,5120*720);
         return;
     }
-    U tbytes=0;
-    if(tw&&th&&tw<=2048&&th<=2048){
-        if(base_fmt==0x85)tbytes=th*(tpitch?tpitch:tw*4);
-        else if(base_fmt==0x81)tbytes=th*(tpitch?tpitch:tw);
-        else if(base_fmt==0x86)tbytes=((th+3)>>2)*(tpitch?tpitch:((tw+3)>>2)*8);
-        else if(base_fmt==0x87||base_fmt==0x88)tbytes=((th+3)>>2)*(tpitch?tpitch:((tw+3)>>2)*16);
-    }
+    // The legacy screen-space path uses linear 2D atlases. Keep its addressing
+    // separate until the texture upload and remap methods are fully modeled.
+    if(!is3d && ((tfmt>>4)&15)==2)tfmt|=1u<<13;
+    U tbytes=rsx_texture_span(tfmt,tw,th,tpitch);
+    dxt_cache_tp=dxt_cache_blk=0;
     const B *tp=tbytes?rsx_tex_base(0,tbytes):0;
     RsxVert v0,v1,v2;
     if(prim_mode==5){

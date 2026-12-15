@@ -1,0 +1,28 @@
+#version 450
+layout(local_size_x=16,local_size_y=16) in;
+layout(binding=0,std430) buffer Batch {
+    // Three screen-space positions and a packed color per primitive.
+    vec4 records[6];
+    uint pixel[];
+};
+float edge(vec2 a,vec2 b,vec2 p){
+    vec2 d=b-a,q=p-a;
+    return d.x*q.y-d.y*q.x;
+}
+void main(){
+    uvec2 id=gl_GlobalInvocationID.xy;
+    if(id.y>=719u)return;
+    vec2 p=vec2(id)+0.5;
+    float depth=1.0;
+    uint color=0u;
+    for(int i=0;i<6;i+=3){
+        vec3 a=records[i].xyz,b=records[i+1].xyz,c=records[i+2].xyz;
+        float area=edge(a.xy,b.xy,c.xy);
+        if(area==0.0)continue;
+        vec3 w=vec3(edge(b.xy,c.xy,p),edge(c.xy,a.xy,p),edge(a.xy,b.xy,p))/area;
+        if(any(lessThan(w,vec3(0.0))))continue;
+        float z=dot(w,vec3(a.z,b.z,c.z));
+        if(z<depth){depth=z;color=uint(records[i].w);}
+    }
+    pixel[id.y*1280u+id.x]=color;
+}

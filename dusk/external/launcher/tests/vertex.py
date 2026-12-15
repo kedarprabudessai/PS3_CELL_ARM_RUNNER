@@ -28,6 +28,19 @@ int main(void){
     p[3]=(15<<13)|1;
     rsx_vp_exec(0,&vt);
     assert(vt.x==2 && vt.y==3 && vt.z==4 && vt.w==1);
+    // Set CC1 to (-2,3,4,1). Only the negative lane may be negated.
+    __builtin_memcpy(vp_prog[1],p,16);
+    __builtin_memcpy(vp_prog[2],p,16);
+    p[0]=(1u<<25)|(1u<<14)|(63u<<15);
+    p[3]=(15u<<13)|(31u<<2);
+    vp_prog[1][0]&=~(1u<<21);
+    vp_prog[1][3]&=~1u;
+    vp_prog[2][0]=(1u<<30)|(1u<<25)|(63u<<15)|(1u<<13)|(1u<<10)|(0x1bu<<2);
+    vp_prog[2][1]|=1u<<7;
+    rsx_vp_exec(0,&vt);
+    assert(vt.x==2 && vt.y==3 && vt.z==4 && vt.w==1);
+    p[0]=(1u<<30)|(1u<<21)|(63u<<15);
+    p[3]=(15<<13)|1;
     // Scalar RCP input.x to temporary 3, then vector MOV temp to position.
     __builtin_memcpy(vp_prog[1],p,16);
     src=(0x1b<<8)|(3<<2)|1;

@@ -15,6 +15,10 @@ The baseline regression tag is `experiments-01-12`. Keep `python3 tools/verify.p
 
 Vulkan compute now converts the completed framebuffer. CPU triangle shading uses perspective-correct UVs and smooth color. Next, compare a batch of GPU triangles against CPU output for coverage, depth, texture sampling and blending before moving whole draws. Keep guest reads synchronized with GPU writes.
 
+## 0.6.8 milestone
+
+Conditional vertex writes and separate address registers restored visible character meshes in the opening airport scene. Two overlapping flat triangles passed coverage and depth checks on Adreno 509. Next compare textured batches against CPU output before routing live draws through the GPU. Validate bone animation across more poses and inspect missing materials and lighting.
+
 ## Next Development Tasks
 
 1. **Skeletal / Vertex Program (`vp_prog`) Skinning**: Validate the partial NV40 vertex program interpreter and bone-matrix skinning in [`rsx_draw.h`](dusk/external/rsx_draw.h) so animated character meshes render without rigid-transform distortion.

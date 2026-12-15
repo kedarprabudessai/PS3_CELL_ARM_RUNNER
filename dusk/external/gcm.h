@@ -20,6 +20,7 @@ static B *graphics_access(L at,U n){
 }
 static U surf_off,surf_pitch,clear_val,prim_mode,tex_off[3],tex_fmt[3],tex_wh[3],tex_pitch[3];
 #include "rsx_draw.h"
+#include "rsx_ranges.h"
 static B *rsx_tex_ptr(U i,U bytes){
     if((tex_fmt[i]&3)==2){
         L ea=io_to_ea(tex_off[i]);
@@ -65,6 +66,9 @@ static int labels(void){
         U n=(h>>18)&2047,m=h&0xffff;
         if((h&0x90030003)||!n)return 0;
         B *dp=ppe_data(&image,ea,4+4*n);if(!dp)return 0;
+        if((m<=0x318&&m+4*n>0x304)||(m<=0xa74&&m+4*n>0xa6c)){
+            for(U k=0;k<n;k++)rsx_state(m+((h&0x40000000)?0:4*k),get(dp+4+4*k));
+        }
         if(n==1&&(m==0x1d6c||m==0x0064)){
             U v=get(dp+4);
             if(v>=4096||v%16)return 0;
@@ -117,14 +121,6 @@ static int labels(void){
             vp_cload=get(dp+4)%468;
             for(U k=1;k+3<n&&vp_cload<468;k+=4,vp_cload++)
                 for(U w=0;w<4;w++){U u=get(dp+4+4*(k+w));__builtin_memcpy(&vp_const[vp_cload][w],&u,4);}
-        }else if(m==0x030c&&n>=1){
-            depth_en=get(dp+4)&1;
-        }else if(m==0x0304&&n>=1){
-            blend_en=get(dp+4)&1;
-        }else if(m==0x0344&&n>=1){
-            blend_s=get(dp+4)&0xffff;if(n>=2)blend_d=get(dp+8)&0xffff;
-        }else if(m==0x0348&&n>=1){
-            blend_d=get(dp+4)&0xffff;
         }else if(m==0x0a20&&n>=8){
             U u0=get(dp+4),u1=get(dp+8),u4=get(dp+20),u5=get(dp+24);
             __builtin_memcpy(&vp_ox,&u0,4);__builtin_memcpy(&vp_oy,&u1,4);
@@ -136,19 +132,13 @@ static int labels(void){
         }else if(m==0x1808&&n>=1){
             prim_mode=get(dp+4);
         }else if(m==0x1824&&n>=1){
-            for(U k=0;k<n;k++){
-                U dw=get(dp+4+4*k);
-                rsx_draw(dw&0xffffff,(dw>>24)+1,1);
-            }
+            rsx_ranges(dp+4,n,1);
         }else if(m==0x1814&&n>=1){
             if(prim_mode==6&&(tex_fmt[0]&0xff00)==0xa100&&
                tex_wh[0]==0x028001e0&&tex_wh[1]==0x014000f0&&tex_wh[2]==0x014000f0){
                 rsx_yuv_blit();
             }else{
-                for(U k=0;k<n;k++){
-                    U dw=get(dp+4+4*k);
-                    rsx_draw(dw&0xffffff,(dw>>24)+1,0);
-                }
+                rsx_ranges(dp+4,n,0);
             }
         }
         at+=4+4*n;

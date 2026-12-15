@@ -4,13 +4,15 @@ An ARM64 Android PlayStation 3 emulator and runtime featuring a PowerPC64 PPE/VM
 
 **[Developer Guide](DEVELOPMENT.md)** · **[Android Launcher & Build Guide](dusk/external/launcher/README.md)** · **[Device Tests](dusk/external/STARTUP.md)** · **[Roadmap](ROADMAP.md)**
 
-## Cell ARM Lab 0.6.4
+## Cell ARM Lab 0.6.8
 
-[Signed Android build](releases/Cell-ARM-Lab-0.6.4-arm64.apk) · [Checksums](releases/SHA256SUMS) · [Test and handoff notes](DEVELOPMENT.md)
+[Signed Android build](releases/Cell-ARM-Lab-0.6.8-arm64.apk) · [Checksums](releases/SHA256SUMS) · [Test and handoff notes](DEVELOPMENT.md)
 
 The current APK uses an independent Vulkan compute shader for 720p framebuffer conversion. The CPU still draws triangles, now with perspective-correct texture coordinates and interpolated vertex colors. This build also includes VMX `stvebx`, corrected NV40 register decoding, analog touch and a counter that counts only posted frames. It incorporates [earlier project work through 100b842](https://github.com/kedarprabudessai/PS3_CELL_ARM_RUNNER/commit/100b842).
 
-On the Zenfone Max Pro M1, the Adreno 509 passed the 921,600-pixel comparison and converted San Andreas frames through New Game into the opening 3D police scene. Stretched polygons still obscure characters and parts of the sky. Version 0.6.3 reached the bicycle prompt at roughly 1.2 posted FPS in one street sample. Character geometry, texture artifacts and silent audio remain open issues. The older figures below use a different counter.
+On the Zenfone Max Pro M1 the opening airport scene now shows animated characters and readable subtitles. Fixes include conditional shader writes, independent address registers, byte bone indices, contiguous draw spans and NV40 depth, alpha and blend state. The police scene shows recognizable poses, but uniforms have patchy textures and the sky and vehicles are overbright. Lighting, material rendering, silent audio and low frame rates remain open issues. Older figures below use a different counter.
+
+The Adreno 509 passed the 921,600-pixel framebuffer comparison. A separate Vulkan compute test matched all 920,320 samples for two overlapping triangles. The game still uses the software rasterizer. See [validation and build flags](DEVELOPMENT.md#068-rsx-validation).
 
 To test a disc, import the local ISO and its matching prepared PowerPC64 ELF together. A standalone ISO is insufficient. No commercial games, firmware or keys are bundled.
 

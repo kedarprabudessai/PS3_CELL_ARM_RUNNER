@@ -17,7 +17,7 @@ static int dispatch(void){
     return 1;
 }
 
-static int prepare(void){
+static int setup(const uint32_t *shader,unsigned length){
     VkInstance instance;
     VkInstanceCreateInfo ic={.sType=VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
     CHECK(vkCreateInstance(&ic,0,&instance));
@@ -76,7 +76,7 @@ static int prepare(void){
     VkPipelineLayoutCreateInfo plc={VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,0,0,1,&layout};
     CHECK(vkCreatePipelineLayout(dev,&plc,0,&pl));
     VkShaderModule module;
-    VkShaderModuleCreateInfo sc={VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,0,0,sizeof(scanout),scanout};
+    VkShaderModuleCreateInfo sc={VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,0,0,length,shader};
     CHECK(vkCreateShaderModule(dev,&sc,0,&module));
     VkPipeline pipeline;
     VkComputePipelineCreateInfo cc={.sType=VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,.layout=pl,
@@ -96,10 +96,17 @@ static int prepare(void){
     VkMemoryBarrier barrier={VK_STRUCTURE_TYPE_MEMORY_BARRIER,0,VK_ACCESS_SHADER_WRITE_BIT,VK_ACCESS_HOST_READ_BIT};
     vkCmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,VK_PIPELINE_STAGE_HOST_BIT,0,1,&barrier,0,0,0,0);
     CHECK(vkEndCommandBuffer(cmd));
+    LOG("Vulkan device %s",props.deviceName);
+    return 1;
+}
+
+static int prepare(void){
+    if(!setup(scanout,sizeof(scanout)))return 0;
+    uint32_t i;
     for(i=0;i<pixels;i++)mapped[i]=i*2654435761u;
     if(!dispatch())return 0;
     for(i=0;i<pixels;i++)if(mapped[i]!=(((i*2654435761u)>>8)|0xff000000u))return 0;
-    LOG("%s: 921600 pixel self-test passed",props.deviceName);
+    LOG("921600 pixel self-test passed");
     return 1;
 }
 

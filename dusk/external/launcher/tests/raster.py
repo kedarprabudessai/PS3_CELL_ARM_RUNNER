@@ -17,6 +17,7 @@ static void rsx_sample(const B *p,U f,U w,U h,U pitch,float u,float v,B *c){
     if(!rsx_px){first_u=u;first_v=v;}
 }
 """
+code += (Path(__file__).resolve().parents[2] / 'rsx_state.h').read_text()
 code += src[src.index('typedef struct { float x,y,z,w,u,v;'):src.index('} RsxVert;')+10]
 code += src[src.index('static void rsx_tri_screen'):src.index('static void rsx_proj')]
 code += src[src.index('static RsxVert rsx_lerp'):src.index('static void rsx_tri(')]

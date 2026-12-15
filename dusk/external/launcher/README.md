@@ -1,8 +1,12 @@
-# Cell ARM Lab for Android · 0.6.4
+# Cell ARM Lab for Android · 0.6.8
 
 ARM64 Android PS3 runtime and launcher. Imports local PowerPC64 ELFs, unencrypted developer SELFs, or ISO 9660 disc images alongside a prepared ELF, runs them on the project's PowerPC64 PPE/VMX interpreter and 256 MiB RSX 2D/3D software rasterizer, and includes a built-in PowerPC self-test.
 
 The gameplay report below comes from the reference project. See [integration checks](../../../DEVELOPMENT.md) for the scope of local testing.
+
+## 0.6.8 character rendering
+
+The signed APK includes one-vertex diagnostics. See [renderer validation](../../../DEVELOPMENT.md#068-rsx-validation) for build flags and tests. On the Zenfone, San Andreas reached the airport with visible animated characters and readable subtitles. Game triangles are still processed on the CPU. The Adreno triangle experiment runs as a separate executable.
 
 ## 0.6.4 Vulkan output
 
