@@ -6,6 +6,12 @@ Start with the smallest test that exercises your change. The current Android run
 
 For the standalone Android app, follow the [library build and test guide](dusk/external/launcher/README.md). The separate guest-specific builds below remain useful for diagnostics.
 
+## 0.6.1 checks
+
+Use the [launcher build guide](dusk/external/launcher/README.md). Run `python3 dusk/external/launcher/tests/half.py` with a host C compiler and `python3 dusk/external/launcher/tests/check.py` with a JDK. These check binary16 conversions and importer behavior. The archived replay below does not exercise gameplay.
+
+Build the high-address runner with `HOMEBREW_HIGH=1 sh build.sh` in dusk/external. On the device, run `./runner-high disc3 3<disc.iso <game.elf` with trusted matching local inputs. The Zenfone run reached flip 0 after 1,318,852 operations. The command-line probe stops there. Next, compare 0.6.0 and 0.6.1 on the same 3D scene, checking character joints, textures and frame times. The 0.6.1 APK signature matches the installed 0.6.0 build.
+
 ## 1. Replay the repository checks
 
 From the repository root on Linux, with Python 3 and FFmpeg on PATH, run

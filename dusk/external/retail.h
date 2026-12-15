@@ -211,7 +211,7 @@ static int startup_call(L *g){
             if(nid==0x3a5d726a&&(!g[5]||!(out=ppe_data(&image,g[4],g[5]))))return -1;
             if(nid==0xb7a45caf&&!(out=ppe_data(&image,g[4],4)))return -1;
             if(nid==0x3a5d726a)__builtin_memset(out,0,g[5]);
-#ifdef LIBRARY_APP
+#if defined(LIBRARY_APP) || defined(EXTERNAL)
             DiscFile sfo;
             static const B sfo_path[]="/dev_bdvd/PS3_GAME/PARAM.SFO";
             if(disc_lookup_path(sfo_path,sizeof sfo_path-1,&sfo)&&sfo.size>=20&&sfo.size<=16384){
@@ -247,7 +247,7 @@ static int startup_call(L *g){
             g[3]=0;return 0;
         }
         if(nid==0x9f951810){g[3]=0;return 0;} // cellFsAioFinish
-#ifdef LIBRARY_APP
+#if defined(LIBRARY_APP) || defined(EXTERNAL)
         U op=nid==0x718bf5f8?801:nid==0x4d5ff8e2?802:nid==0x2cb51f0d?804:
              nid==0x7de6dced?808:nid==0xef3efa34?809:nid==0xa397d042?818:0;
         if(op)return disc_call(op,g);

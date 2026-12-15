@@ -111,12 +111,7 @@ static float rsx_f32(B *p){
     U u=get(p);float f;__builtin_memcpy(&f,&u,4);return f;
 }
 typedef struct { float x,y,z,w,u,v; B c[4]; } RsxVert;
-static float rsx_f16(U h){
-    U s=(h>>15)&1,e=(h>>10)&31,m=h&1023;
-    if(!e)return 0.f;
-    U f=(s<<31)|((e+112)<<23)|(m<<13);
-    float res;__builtin_memcpy(&res,&f,4);return res;
-}
+#include "rsx_half.h"
 static void rsx_vp_attr(U attr,U idx,float *out){
     out[0]=0.f;out[1]=0.f;out[2]=0.f;out[3]=1.f;
     if(attr==3){out[0]=1.f;out[1]=1.f;out[2]=1.f;out[3]=1.f;}

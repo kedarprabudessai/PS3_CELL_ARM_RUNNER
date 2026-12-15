@@ -2,7 +2,7 @@
 
 The baseline regression tag is `experiments-01-12`. Keep `python3 tools/verify.py` and `python3 dusk/external/launcher/tests/check.py` passing as the emulator evolves.
 
-## Completed Milestones
+## Reference milestones through 100b842
 
 1. **Separate loader & differential CPU suites** ([`dusk/tests/`](dusk/tests/README.md)): ELF mapping, malformed input checks, and 256 PPE / 256 SPU differential tests.
 2. **Guest services & multi-threaded LV2 scheduler** ([`dusk/external/retail.h`](dusk/external/retail.h)): Cooperative/preemptive PPU threads, mutexes, condvars, semaphores, event queues, `cellSysutil`, `cellSync2`, and `cellAudio` notification queues.
@@ -13,7 +13,7 @@ The baseline regression tag is `experiments-01-12`. Keep `python3 tools/verify.p
 
 ## Next Development Tasks
 
-1. **Skeletal / Vertex Program (`vp_prog`) Skinning**: Execute PS3 vertex shader bone-matrix skinning in [`rsx_draw.h`](dusk/external/rsx_draw.h) so animated character meshes render without rigid-transform distortion.
+1. **Skeletal / Vertex Program (`vp_prog`) Skinning**: Validate the partial NV40 vertex program interpreter and bone-matrix skinning in [`rsx_draw.h`](dusk/external/rsx_draw.h) so animated character meshes render without rigid-transform distortion.
 2. **Hardware OpenGL ES / Vulkan RSX Backend**: Offload 3D triangle rasterization and DXT texture sampling from CPU to Adreno/Mali GPUs to reach 30+ FPS.
 3. **PowerPC64 → ARM64 JIT Recompiler**: Compile hot PPU blocks to native AArch64 machine code (extending [`dusk/external/relay/`](dusk/external/relay/README.md)) to remove interpreter bottlenecks.
 4. **Audio Output (`cellAudio` → Android AudioTrack / AAudio)**: Mix `cellAudio` port buffers into real-time Android PCM playback.

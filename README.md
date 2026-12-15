@@ -4,13 +4,19 @@ An ARM64 Android PlayStation 3 emulator and runtime featuring a PowerPC64 PPE/VM
 
 **[Developer Guide](DEVELOPMENT.md)** · **[Android Launcher & Build Guide](dusk/external/launcher/README.md)** · **[Device Tests](dusk/external/STARTUP.md)** · **[Roadmap](ROADMAP.md)**
 
-## Compatibility & Verified Titles
+## Cell ARM Lab 0.6.1
 
-Tested on a Zenfone Max Pro M1 (Snapdragon 636, Adreno 509, ARM64 Android) and x86_64 Linux host harness:
+[Signed Android build](releases/Cell-ARM-Lab-0.6.1-arm64.apk) · [Checksums](releases/SHA256SUMS) · [Test and handoff notes](DEVELOPMENT.md)
+
+This branch integrates [the reference engine through 100b842](https://github.com/kedarprabudessai/PS3_CELL_ARM_RUNNER/commit/100b842) and fixes half-precision vertex and texture coordinate decoding. The merged ARM64 command-line runner reached the first San Andreas display flip on the Zenfone. Gameplay and skinning have not been independently verified with this APK.
+
+## Reported compatibility
+
+The reference project reports these results on a Zenfone Max Pro M1 (Snapdragon 636, Adreno 509, ARM64 Android) and x86_64 Linux host harness:
 
 | Title | Verified Status | Notes & Current Limits |
 |---|---|---|
-| **Grand Theft Auto: San Andreas** (`BLES02219`) | Boots from local ISO + ELF through Rockstar intro logos, EULA (`Press X to Continue`), Main Menu, New Game, and loading screens into **live 3D Los Santos gameplay** with HUD (`$0`, clock, fist icon, radar, subtitles). | ~3.5–5.5 FPS in 3D on Snapdragon 636. Skinned character meshes still use rigid MVP transforms; audio output is silent. |
+| **Grand Theft Auto: San Andreas** (`BLES02219`) | Boots from local ISO + ELF through Rockstar intro logos, EULA (`Press X to Continue`), Main Menu, New Game, and loading screens into **live 3D Los Santos gameplay** with HUD (`$0`, clock, fist icon, radar, subtitles). | ~3.5–5.5 FPS in 3D on Snapdragon 636. NV40 skinning needs visual validation; audio output is silent. |
 | **Ping Pong · Cell Lab Frame** | Full bot match (0–11) and menu loop. | ~45–60 FPS in sampled intervals; direct framebuffer output. |
 | **Basicwater · Cell Lab Flight** | 720p Open Sea flight scene, aircraft + instruments, touch throttle (0% → 10%). | ~3 FPS in chase view; software rasterization, no sound. |
 
@@ -71,6 +77,6 @@ adb logcat -s CellPlayer:I
 
 ## Contributing
 
-1. Branch from `main` and keep external ISOs, ELFs, APKs, and signing keys (`signing.jks`, `signing.pass`) out of Git.
+1. Branch from the current integration commit and keep external ISOs, ELFs, guest-embedded APKs, and signing keys (`signing.jks`, `signing.pass`) out of Git.
 2. Run `python3 tools/verify.py` and `python3 dusk/external/launcher/tests/check.py` after any runtime or launcher change.
 3. Verify on an ARM64 Android device with `adb logcat -s CellPlayer:I` when modifying PPU, RSX, or launcher code.

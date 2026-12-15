@@ -48,8 +48,9 @@ int enable_cache(int request){
     return fast;
 }
 #include "memory_service.h"
-#ifdef LIBRARY_APP
 #include "launcher/disc.h"
+void select_disc3(void){disc_fd=3;}
+#ifdef LIBRARY_APP
 static char terminal[256];
 static U terminal_len;
 static L last_svc;
@@ -57,9 +58,9 @@ static L last_svc;
 static int os(L *g){
 #ifdef LIBRARY_APP
     last_svc=g[11];
+#endif
     if(disc_fd>=0&&(g[11]==801||g[11]==802||g[11]==804||g[11]==808||
         (g[11]==809&&g[3]>2)||g[11]==818))return disc_call(g[11],g);
-#endif
 #ifdef HOMEBREW_HIGH
     printf("svc %lu args %lx %lx %lx %lx %lx\n",g[11],g[3],g[4],g[5],g[6],g[7]);
     if(g[11]==330)return reserve_address(g);
