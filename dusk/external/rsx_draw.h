@@ -1,0 +1,438 @@
+// Software RSX 2D/3D textured triangle rasterizer for CELL-ARM-Lab.
+static U surf_fmt,blend_en,blend_s,blend_d,depth_en,idx_off,idx_dma,rsx_draws,rsx_tris,rsx_3d_tris,rsx_px,rsx_skip_draw,rsx_coarse_3d,rsx_idx_draws;
+static U surf_w=1280,surf_h=720;
+static float vp_ox=640.f,vp_oy=360.f,vp_sx=640.f,vp_sy=-360.f;
+static float zbuf[1280*720];
+static U vp_load,vp_cload,vp_start,vp_log_done;
+static float vp_const[468][4];
+static U vp_prog[512][4];
+static U voff[16],vfmt[16];
+static const B *dxt_cache_blk,*dxt_cache_tp;
+static U dxt_cache_fmt,dxt_cache_bx=~0u,dxt_cache_by=~0u;
+static B dxt_cache_px[16][4];
+static U rsx_morton(U x,U y,U w,U h){
+    if(w==h&&(w&(w-1))==0){
+        x=(x|(x<<8))&0x00FF00FFu;x=(x|(x<<4))&0x0F0F0F0Fu;x=(x|(x<<2))&0x33333333u;x=(x|(x<<1))&0x55555555u;
+        y=(y|(y<<8))&0x00FF00FFu;y=(y|(y<<4))&0x0F0F0F0Fu;y=(y|(y<<2))&0x33333333u;y=(y|(y<<1))&0x55555555u;
+        return x|(y<<1);
+    }
+    U res=0,bit=1,xb=0,yb=0;
+    while((1u<<xb)<w||(1u<<yb)<h){
+        if((1u<<xb)<w){if(x&1)res|=bit;x>>=1;bit<<=1;xb++;}
+        if((1u<<yb)<h){if(y&1)res|=bit;y>>=1;bit<<=1;yb++;}
+    }
+    return res;
+}
+static void rsx_dxt_decode_block(const B *blk,U base_fmt){
+    const B *cblk=base_fmt==0x86?blk:blk+8;
+    U c0=cblk[0]|((U)cblk[1]<<8),c1=cblk[2]|((U)cblk[3]<<8);
+    U r0=((c0>>11)&31)*255/31,g0=((c0>>5)&63)*255/63,b0=(c0&31)*255/31;
+    U r1=((c1>>11)&31)*255/31,g1=((c1>>5)&63)*255/63,b1=(c1&31)*255/31;
+    U code=cblk[4]|((U)cblk[5]<<8)|((U)cblk[6]<<16)|((U)cblk[7]<<24);
+    B pal[4][4]={{255,(B)r0,(B)g0,(B)b0},{255,(B)r1,(B)g1,(B)b1},{255,0,0,0},{255,0,0,0}};
+    if(c0>c1||base_fmt!=0x86){
+        pal[2][1]=(B)((2*r0+r1)/3);pal[2][2]=(B)((2*g0+g1)/3);pal[2][3]=(B)((2*b0+b1)/3);
+        pal[3][1]=(B)((r0+2*r1)/3);pal[3][2]=(B)((g0+2*g1)/3);pal[3][3]=(B)((b0+2*b1)/3);
+    }else{
+        pal[2][1]=(B)((r0+r1)>>1);pal[2][2]=(B)((g0+g1)>>1);pal[2][3]=(B)((b0+b1)>>1);
+        pal[3][0]=0;
+    }
+    uint64_t ab=0;U a0=0,a1=0;
+    if(base_fmt==0x88){
+        a0=blk[0];a1=blk[1];
+        for(int k=0;k<6;k++)ab|=((uint64_t)blk[2+k])<<(8*k);
+    }
+    for(U i=0;i<16;i++){
+        U idx=(code>>(2*i))&3;
+        dxt_cache_px[i][0]=pal[idx][0];dxt_cache_px[i][1]=pal[idx][1];
+        dxt_cache_px[i][2]=pal[idx][2];dxt_cache_px[i][3]=pal[idx][3];
+        if(base_fmt==0x87){
+            U a=blk[(i>>1)];
+            dxt_cache_px[i][0]=((i&1)?(a>>4):(a&15))*17;
+        }else if(base_fmt==0x88){
+            U ai=(U)((ab>>(3*i))&7);
+            if(ai==0)dxt_cache_px[i][0]=(B)a0;
+            else if(ai==1)dxt_cache_px[i][0]=(B)a1;
+            else if(a0>a1)dxt_cache_px[i][0]=(B)(((8-ai)*a0+(ai-1)*a1)/7);
+            else if(ai==6)dxt_cache_px[i][0]=0;
+            else if(ai==7)dxt_cache_px[i][0]=255;
+            else dxt_cache_px[i][0]=(B)(((6-ai)*a0+(ai-1)*a1)/5);
+        }
+    }
+}
+static B *rsx_tex_base(U i,U bytes){
+    if((tex_fmt[i]&3)==2){
+        L ea=io_to_ea(tex_off[i]);
+        if(!ea&&ea_maps&&tex_off[i]>=ea_map[ea_maps-1].off)
+            ea=ea_map[ea_maps-1].ea+(tex_off[i]-ea_map[ea_maps-1].off);
+        return ea?ppe_data(&image,ea,bytes):0;
+    }
+    return (tex_off[i]<=VRAM_SIZE&&bytes<=VRAM_SIZE-tex_off[i])?vram+tex_off[i]:0;
+}
+static void rsx_sample(const B *tp,U fmt,U w,U h,U pitch,float u,float v,B *argb){
+    if(u<0.f||u>=1.f){int ui=(int)u;u-=ui;if(u<0.f)u+=1.f;}
+    if(v<0.f||v>=1.f){int vi=(int)v;v-=vi;if(v<0.f)v+=1.f;}
+    U px=(U)(u*(float)w);if(px>=w)px=w-1;
+    U py=(U)(v*(float)h);if(py>=h)py=h-1;
+    U base_fmt=(fmt>>8)&0x9f,lin=(fmt>>5)&1;
+    if(base_fmt==0x85){
+        U off=lin?(py*(pitch?pitch:w*4)+px*4):(rsx_morton(px,py,w,h)*4);
+        __builtin_memcpy(argb,tp+off,4);
+    }else if(base_fmt==0x81){
+        U off=lin?(py*(pitch?pitch:w)+px):rsx_morton(px,py,w,h);
+        argb[0]=tp[off];argb[1]=255;argb[2]=255;argb[3]=255;
+    }else if(base_fmt==0x86||base_fmt==0x87||base_fmt==0x88){
+        U bx=px>>2,by=py>>2,lx=px&3,ly=py&3;
+        if(tp!=dxt_cache_tp||bx!=dxt_cache_bx||by!=dxt_cache_by||base_fmt!=dxt_cache_fmt){
+            U bsz=base_fmt==0x86?8:16,bw=(w+3)>>2,bh=(h+3)>>2;
+            U boff=lin?(by*(pitch?pitch:bw*bsz)+bx*bsz):(rsx_morton(bx,by,bw,bh)*bsz);
+            const B *blk=tp+boff;
+            if(blk!=dxt_cache_blk||base_fmt!=dxt_cache_fmt){
+                rsx_dxt_decode_block(blk,base_fmt);
+                dxt_cache_blk=blk;dxt_cache_fmt=base_fmt;
+            }
+            dxt_cache_tp=tp;dxt_cache_bx=bx;dxt_cache_by=by;
+        }
+        __builtin_memcpy(argb,dxt_cache_px[(ly<<2)|lx],4);
+    }else{argb[0]=255;argb[1]=255;argb[2]=255;argb[3]=255;}
+}
+static B *rsx_vptr(U attr,U idx){
+    U fmt=vfmt[attr],sz=(fmt>>4)&15,stride=(fmt>>8)&255;
+    if(!sz||!stride)return 0;
+    U off=voff[attr];
+    if(off&0x80000000u){
+        L ea=io_to_ea((off&0x7fffffffu)+idx*stride);
+        return ea?ppe_data(&image,ea,16):0;
+    }
+    U v=off+idx*stride;
+    return (v<=VRAM_SIZE-16)?vram+v:0;
+}
+static float rsx_f32(B *p){
+    U u=get(p);float f;__builtin_memcpy(&f,&u,4);return f;
+}
+typedef struct { float x,y,z,w,u,v; B c[4]; } RsxVert;
+static float rsx_f16(U h){
+    U s=(h>>15)&1,e=(h>>10)&31,m=h&1023;
+    if(!e)return 0.f;
+    U f=(s<<31)|((e+112)<<23)|(m<<13);
+    float res;__builtin_memcpy(&res,&f,4);return res;
+}
+static void rsx_vp_attr(U attr,U idx,float *out){
+    out[0]=0.f;out[1]=0.f;out[2]=0.f;out[3]=1.f;
+    if(attr==3){out[0]=1.f;out[1]=1.f;out[2]=1.f;out[3]=1.f;}
+    B *p=rsx_vptr(attr,idx);if(!p)return;
+    U fmt=vfmt[attr],tf=fmt&15,sz=(fmt>>4)&15;if(sz>4)sz=4;
+    for(U k=0;k<sz;k++){
+        if(tf==1)out[k]=(float)(int16_t)half(p+2*k)/32767.f;
+        else if(tf==2)out[k]=rsx_f32(p+4*k);
+        else if(tf==3)out[k]=rsx_f16(half(p+2*k));
+        else if(tf==4)out[k]=(float)p[k]/255.f;
+        else if(tf==5||tf==7)out[k]=(float)(int16_t)half(p+2*k)/4096.f;
+        else if(tf==6)out[k]=(float)p[k];
+    }
+}
+static void rsx_vp_src(U s,float vr[32][4],float vin[16][4],U iidx,const float *cval,int abs_f,float *dst){
+    static const float z4[4]={0.f,0.f,0.f,0.f};
+    U typ=s&3,reg=(s>>2)&0x3f,swz=(s>>8)&0xff,neg=(s>>16)&1;
+    const float *base=typ==1?vr[reg&31]:typ==2?vin[iidx&15]:typ==3?cval:z4;
+    for(int k=0;k<4;k++){
+        float v=base[(swz>>(6-2*k))&3];
+        if(abs_f&&v<0.f)v=-v;
+        if(neg)v=-v;
+        dst[k]=v;
+    }
+}
+static void rsx_vp_exec(U idx,RsxVert *vt){
+    float vr[32][4],vin[16][4],vo[16][4];
+    int a0[4]={0,0,0,0};
+    B vin_ok[16]={0};
+    for(int i=0;i<32;i++)vr[i][0]=vr[i][1]=vr[i][2]=vr[i][3]=0.f;
+    for(int i=0;i<16;i++)vo[i][0]=vo[i][1]=vo[i][2]=vo[i][3]=(i==1)?1.f:0.f;
+    vo[0][3]=1.f;
+    for(U step=0,vpc=vp_start;step<128&&vpc<512;step++,vpc++){
+        U w0=vp_prog[vpc][0],w1=vp_prog[vpc][1],w2=vp_prog[vpc][2],w3=vp_prog[vpc][3];
+        if(!(w0|w1|w2|w3))break;
+        U vop=(w1>>22)&31,sop=(w0>>22)&31;
+        U cidx=(w1>>12)&0x1ff,iidx=(w1>>8)&15;
+        if(w3&2){int ci=(int)cidx+a0[w0&3];cidx=(ci>=0&&ci<468)?(U)ci:0;}
+        else if(cidx>=468)cidx=0;
+        const float *cv=vp_const[cidx];
+        if(!vin_ok[iidx]){rsx_vp_attr(iidx,idx,vin[iidx]);vin_ok[iidx]=1;}
+        U s0=((w1&0xff)<<9)|(w2>>23),s1=(w2>>6)&0x1ffff,s2=((w2&0x3f)<<11)|(w3>>21);
+        float a[4],b[4],c[4],vout[4]={0},sr[4]={0};
+        if(vop){
+            rsx_vp_src(s0,vr,vin,iidx,cv,(w1>>29)&1,a);
+            rsx_vp_src(s1,vr,vin,iidx,cv,(w1>>28)&1,b);
+            rsx_vp_src(s2,vr,vin,iidx,cv,(w1>>27)&1,c);
+            if(vop==1)for(int k=0;k<4;k++)vout[k]=a[k];
+            else if(vop==2)for(int k=0;k<4;k++)vout[k]=a[k]*b[k];
+            else if(vop==3)for(int k=0;k<4;k++)vout[k]=a[k]+c[k];
+            else if(vop==4)for(int k=0;k<4;k++)vout[k]=a[k]*b[k]+c[k];
+            else if(vop==5){float d=a[0]*b[0]+a[1]*b[1]+a[2]*b[2];vout[0]=vout[1]=vout[2]=vout[3]=d;}
+            else if(vop==6){float d=a[0]*b[0]+a[1]*b[1]+a[2]*b[2]+b[3];vout[0]=vout[1]=vout[2]=vout[3]=d;}
+            else if(vop==7){float d=a[0]*b[0]+a[1]*b[1]+a[2]*b[2]+a[3]*b[3];vout[0]=vout[1]=vout[2]=vout[3]=d;}
+            else if(vop==9)for(int k=0;k<4;k++)vout[k]=a[k]<b[k]?a[k]:b[k];
+            else if(vop==10)for(int k=0;k<4;k++)vout[k]=a[k]>b[k]?a[k]:b[k];
+            else if(vop==11)for(int k=0;k<4;k++)vout[k]=a[k]<b[k]?1.f:0.f;
+            else if(vop==12)for(int k=0;k<4;k++)vout[k]=a[k]>=b[k]?1.f:0.f;
+            else if(vop==13){
+                U wm=(w3>>13)&15;
+                for(int k=0;k<4;k++)if(wm&(8>>k)){float fl=a[k];int iv=(int)fl;if((float)iv>fl)iv--;a0[k]=iv;}
+            }
+            else if(vop==14)for(int k=0;k<4;k++){float fl=a[k];int iv=(int)fl;if((float)iv>fl)iv--;vout[k]=fl-(float)iv;}
+            else if(vop==15)for(int k=0;k<4;k++){float fl=a[k];int iv=(int)fl;if((float)iv>fl)iv--;vout[k]=(float)iv;}
+        }
+        if(sop){
+            rsx_vp_src(s2,vr,vin,iidx,cv,(w1>>27)&1,c);
+            float sv=c[0];
+            if(sop==1)sr[0]=sv;
+            else if(sop==2)sr[0]=sv!=0.f?1.f/sv:0.f;
+            else if(sop==3)sr[0]=sv!=0.f?1.f/sv:0.f;
+            else if(sop==4)sr[0]=sv>0.f?1.f/__builtin_sqrtf(sv):0.f;
+            sr[1]=sr[2]=sr[3]=sr[0];
+        }
+        if(vop&&vop!=13){
+            U vdst=(w0>>15)&0x3f,wm=(w3>>13)&15,oreg=(w3>>2)&31;
+            if(vdst<32)for(int k=0;k<4;k++)if(wm&(8>>k))vr[vdst][k]=vout[k];
+            if(oreg<16)for(int k=0;k<4;k++)if(wm&(8>>k))vo[oreg][k]=vout[k];
+        }
+        if(sop){
+            U sdst=(w0>>9)&0x3f,sm=(w3>>9)&15,oreg=(w3>>2)&31;
+            if(sdst<32)for(int k=0;k<4;k++)if(sm&(8>>k))vr[sdst][k]=sr[k];
+            if(oreg<16&&((w0>>15)&0x3f)==63&&!vop)for(int k=0;k<4;k++)if(sm&(8>>k))vo[oreg][k]=sr[k];
+        }
+        if(w3&1)break;
+    }
+    vt->x=vo[0][0];vt->y=vo[0][1];vt->z=vo[0][2];vt->w=vo[0][3];
+    vt->u=vo[7][0];vt->v=vo[7][1];
+    for(int k=0;k<4;k++){float c=vo[1][k]*255.f;vt->c[k]=c<=0.f?0:c>=255.f?255:(B)c;}
+}
+static int rsx_read_vert(U idx,RsxVert *vt,int is3d){
+    if(is3d&&(vfmt[1]&0xf0)&&(vp_prog[vp_start][0]|vp_prog[vp_start][1]|vp_prog[vp_start][2]|vp_prog[vp_start][3])){
+        rsx_vp_exec(idx,vt);return 1;
+    }
+    B *p=rsx_vptr(0,idx);if(!p)return 0;
+    float px=rsx_f32(p),py=rsx_f32(p+4),pz=rsx_f32(p+8);
+    if(is3d){
+        float mx=px*vp_const[12][0]+py*vp_const[13][0]+pz*vp_const[14][0]+vp_const[15][0];
+        float my=px*vp_const[12][1]+py*vp_const[13][1]+pz*vp_const[14][1]+vp_const[15][1];
+        float mz=px*vp_const[12][2]+py*vp_const[13][2]+pz*vp_const[14][2]+vp_const[15][2];
+        float mw=px*vp_const[12][3]+py*vp_const[13][3]+pz*vp_const[14][3]+vp_const[15][3];
+        if(mw==0.f)mw=1.f;
+        float vx=mx*vp_const[4][0]+my*vp_const[5][0]+mz*vp_const[6][0]+mw*vp_const[7][0];
+        float vy=mx*vp_const[4][1]+my*vp_const[5][1]+mz*vp_const[6][1]+mw*vp_const[7][1];
+        float vz=mx*vp_const[4][2]+my*vp_const[5][2]+mz*vp_const[6][2]+mw*vp_const[7][2];
+        float vw=mx*vp_const[4][3]+my*vp_const[5][3]+mz*vp_const[6][3]+mw*vp_const[7][3];
+        vt->x=vx*vp_const[0][0]+vy*vp_const[1][0]+vz*vp_const[2][0]+vw*vp_const[3][0];
+        vt->y=vx*vp_const[0][1]+vy*vp_const[1][1]+vz*vp_const[2][1]+vw*vp_const[3][1];
+        vt->z=vx*vp_const[0][2]+vy*vp_const[1][2]+vz*vp_const[2][2]+vw*vp_const[3][2];
+        vt->w=vx*vp_const[0][3]+vy*vp_const[1][3]+vz*vp_const[2][3]+vw*vp_const[3][3];
+    }else{
+        if(!(px>=-2048.f&&px<=4096.f&&py>=-2048.f&&py<=4096.f))return 0;
+        if(tex_off[0]==0xdc8000&&(surf_off==display[0]||surf_off==display[1])&&px>=-1.01f&&px<=1.01f&&py>=-1.01f&&py<=1.01f){
+            vt->x=(px+1.f)*640.f;vt->y=(1.f-py)*360.f;
+        }else{vt->x=px;vt->y=py;}
+        vt->z=0.f;vt->w=1.f;
+    }
+    B *cp=rsx_vptr(3,idx);
+    if(cp){vt->c[0]=cp[0];vt->c[1]=cp[1];vt->c[2]=cp[2];vt->c[3]=cp[3];}
+    else{vt->c[0]=255;vt->c[1]=255;vt->c[2]=255;vt->c[3]=255;}
+    B *tp=rsx_vptr(8,idx);
+    if(tp){
+        U tf=vfmt[8]&15;
+        if(tf==2){vt->u=rsx_f32(tp);vt->v=rsx_f32(tp+4);}
+        else if(tf==3){vt->u=rsx_f16(half(tp));vt->v=rsx_f16(half(tp+2));}
+        else if(tf==5||tf==7){vt->u=(int16_t)half(tp)/4096.f;vt->v=(int16_t)half(tp+2)/4096.f;}
+        else{vt->u=0.f;vt->v=0.f;}
+    }else{vt->u=0.f;vt->v=0.f;}
+    return 1;
+}
+static void rsx_tri_screen(const RsxVert *v0,const RsxVert *v1,const RsxVert *v2,
+                           const B *tp,U tfmt,U tw,U th,U tpitch,int is3d){
+    if(surf_off>VRAM_SIZE-5120*720)return;
+    rsx_tris++;
+    if(rsx_skip_draw)return;
+    float x0=v0->x,y0=v0->y,x1=v1->x,y1=v1->y,x2=v2->x,y2=v2->y;
+    float area=(x1-x0)*(y2-y0)-(y1-y0)*(x2-x0);
+    if(area>-0.01f&&area<0.01f)return;
+    float inv=1.0f/area;
+    int minx=(int)(x0<x1?(x0<x2?x0:x2):(x1<x2?x1:x2));
+    int maxx=(int)(x0>x1?(x0>x2?x0:x2):(x1>x2?x1:x2))+1;
+    int miny=(int)(y0<y1?(y0<y2?y0:y2):(y1<y2?y1:y2));
+    int maxy=(int)(y0>y1?(y0>y2?y0:y2):(y1>y2?y1:y2))+1;
+    if(minx<0)minx=0;if(miny<0)miny=0;if(maxx>(int)surf_w)maxx=(int)surf_w;if(maxy>(int)surf_h)maxy=(int)surf_h;
+    if(minx>=maxx||miny>=maxy)return;
+    U pitch=surf_pitch?surf_pitch:5120;
+    float dw0_dx=(y1-y2)*inv,dw1_dx=(y2-y0)*inv;
+    float dw0_dy=(x2-x1)*inv,dw1_dy=(x0-x2)*inv;
+    float px0=(float)minx+0.5f,py0=(float)miny+0.5f;
+    float w0_row=((x1-px0)*(y2-py0)-(y1-py0)*(x2-px0))*inv;
+    float w1_row=((x2-px0)*(y0-py0)-(y2-py0)*(x0-px0))*inv;
+    float du_dx=dw0_dx*v0->u+dw1_dx*v1->u-(dw0_dx+dw1_dx)*v2->u;
+    float dv_dx=dw0_dx*v0->v+dw1_dx*v1->v-(dw0_dx+dw1_dx)*v2->v;
+    float dz_dx=dw0_dx*v0->z+dw1_dx*v1->z-(dw0_dx+dw1_dx)*v2->z;
+    float du_dy=dw0_dy*v0->u+dw1_dy*v1->u-(dw0_dy+dw1_dy)*v2->u;
+    float dv_dy=dw0_dy*v0->v+dw1_dy*v1->v-(dw0_dy+dw1_dy)*v2->v;
+    float dz_dy=dw0_dy*v0->z+dw1_dy*v1->z-(dw0_dy+dw1_dy)*v2->z;
+    float w2_row=1.0f-w0_row-w1_row;
+    float u_row=w0_row*v0->u+w1_row*v1->u+w2_row*v2->u;
+    float v_row=w0_row*v0->v+w1_row*v1->v+w2_row*v2->v;
+    float z_row=w0_row*v0->z+w1_row*v1->z+w2_row*v2->z;
+    float dw2_dx=-dw0_dx-dw1_dx;
+    int step=(is3d&&rsx_coarse_3d)?2:1;
+    float fstep=(float)step,du_s=du_dx*fstep,dv_s=dv_dx*fstep,dz_s=dz_dx*fstep;
+    for(int y=miny;y<maxy;y+=step,w0_row+=dw0_dy*fstep,w1_row+=dw1_dy*fstep,u_row+=du_dy*fstep,v_row+=dv_dy*fstep,z_row+=dz_dy*fstep){
+        float w_a[3]={w0_row,w1_row,1.0f-w0_row-w1_row},d_a[3]={dw0_dx,dw1_dx,dw2_dx};
+        int ts=0,te=maxx-minx,ok_s=1;
+        for(int k=0;k<3;k++){
+            float d=d_a[k],w=w_a[k];
+            if(d>1e-7f){float v=(-1e-4f-w)/d;int ti=(int)v;if((float)ti<v)ti++;if(ti>ts)ts=ti;}
+            else if(d<-1e-7f){float v=(-1e-4f-w)/d;int ti=(int)v;if((float)ti>v)ti--;if(ti+1<te)te=ti+1;}
+            else if(w<-1e-4f){ok_s=0;break;}
+        }
+        if(!ok_s||ts>=te)continue;
+        int xs=minx+ts,xe=minx+te;
+        float dx=(float)ts;
+        B *row=vram+surf_off+y*pitch;
+        float *zrow=zbuf+y*1280;
+        float tu=u_row+dx*du_dx,tv=v_row+dx*dv_dx,pz=z_row+dx*dz_dx;
+        for(int x=xs;x<xe;x+=step,tu+=du_s,tv+=dv_s,pz+=dz_s){
+            if(depth_en&&is3d&&pz>=zrow[x])continue;
+            B tc[4]={255,255,255,255};
+            if(tp)rsx_sample(tp,tfmt,tw,th,tpitch,tu,tv,tc);
+            if(blend_en)tc[0]=(B)((tc[0]*(v0->c[3]+1))>>8);
+            tc[1]=(B)((tc[1]*(v0->c[0]+1))>>8);
+            tc[2]=(B)((tc[2]*(v0->c[1]+1))>>8);
+            tc[3]=(B)((tc[3]*(v0->c[2]+1))>>8);
+            U a=tc[0];
+            if(blend_en){
+                if(blend_s!=1&&!a)continue;
+                if((blend_d==1||blend_d==0x0301)&&!(tc[1]|tc[2]|tc[3]))continue;
+            }else if(tp&&!a)continue;
+            if(depth_en&&is3d&&!blend_en)zrow[x]=pz;
+            rsx_px++;
+            B *dst=row+x*4;
+            if(!blend_en||(a==255&&blend_d!=1&&blend_s!=1&&blend_d!=0x0301)){
+                tc[0]=255;__builtin_memcpy(dst,tc,4);
+            }else if(blend_d==1){
+                U a1=(blend_s==1)?256:(a+1);
+                U r1=dst[1]+((tc[1]*a1)>>8),g1=dst[2]+((tc[2]*a1)>>8),b1=dst[3]+((tc[3]*a1)>>8);
+                dst[0]=255;dst[1]=r1>255?255:(B)r1;dst[2]=g1>255?255:(B)g1;dst[3]=b1>255?255:(B)b1;
+            }else if(blend_s==1&&blend_d==0x0301){
+                U r1=tc[1]+((dst[1]*(256-tc[1]))>>8),g1=tc[2]+((dst[2]*(256-tc[2]))>>8),b1=tc[3]+((dst[3]*(256-tc[3]))>>8);
+                dst[0]=255;dst[1]=r1>255?255:(B)r1;dst[2]=g1>255?255:(B)g1;dst[3]=b1>255?255:(B)b1;
+            }else if(blend_s==1&&blend_d==0x0303){
+                U ia1=(255-a)+1;
+                U r1=tc[1]+((dst[1]*ia1)>>8),g1=tc[2]+((dst[2]*ia1)>>8),b1=tc[3]+((dst[3]*ia1)>>8);
+                dst[0]=255;dst[1]=r1>255?255:(B)r1;dst[2]=g1>255?255:(B)g1;dst[3]=b1>255?255:(B)b1;
+            }else{
+                U a1=a+1,ia1=(255-a)+1;
+                dst[0]=255;
+                dst[1]=(B)((tc[1]*a1+dst[1]*ia1)>>8);
+                dst[2]=(B)((tc[2]*a1+dst[2]*ia1)>>8);
+                dst[3]=(B)((tc[3]*a1+dst[3]*ia1)>>8);
+            }
+            if(step==2){
+                U px4=*(U*)dst;
+                if(x+1<xe)((U*)dst)[1]=px4;
+                if(y+1<maxy){
+                    U *dst2=(U*)(dst+pitch);
+                    dst2[0]=px4;
+                    if(x+1<xe)dst2[1]=px4;
+                }
+            }
+        }
+    }
+}
+static void rsx_proj(RsxVert *v){
+    float iw=1.f/v->w;
+    v->x=vp_ox+v->x*iw*vp_sx;v->y=vp_oy+v->y*iw*vp_sy;v->z=v->z*iw;
+}
+static RsxVert rsx_lerp(const RsxVert *a,const RsxVert *b,float t){
+    RsxVert r_v;
+    r_v.x=a->x+(b->x-a->x)*t;r_v.y=a->y+(b->y-a->y)*t;
+    r_v.z=a->z+(b->z-a->z)*t;r_v.w=a->w+(b->w-a->w)*t;
+    r_v.u=a->u+(b->u-a->u)*t;r_v.v=a->v+(b->v-a->v)*t;
+    for(int i=0;i<4;i++)r_v.c[i]=a->c[i];
+    return r_v;
+}
+static void rsx_tri(const RsxVert *v0,const RsxVert *v1,const RsxVert *v2,
+                    const B *tp,U tfmt,U tw,U th,U tpitch,int is3d){
+    if(!is3d){rsx_tri_screen(v0,v1,v2,tp,tfmt,tw,th,tpitch,0);return;}
+    rsx_3d_tris++;
+    if(rsx_skip_draw){rsx_tris++;return;}
+    const RsxVert *in[3]={v0,v1,v2};
+    RsxVert poly[4];int n=0;
+    const float near_w=0.05f;
+    for(int i=0;i<3;i++){
+        const RsxVert *cur=in[i],*nxt=in[(i+1)%3];
+        int c_in=cur->w>=near_w,n_in=nxt->w>=near_w;
+        if(c_in)poly[n++]=*cur;
+        if(c_in!=n_in){
+            float t=(near_w-cur->w)/(nxt->w-cur->w);
+            poly[n++]=rsx_lerp(cur,nxt,t);
+        }
+    }
+    if(n<3)return;
+    for(int i=0;i<n;i++)rsx_proj(&poly[i]);
+    rsx_tri_screen(&poly[0],&poly[1],&poly[2],tp,tfmt,tw,th,tpitch,1);
+    if(n==4)rsx_tri_screen(&poly[0],&poly[2],&poly[3],tp,tfmt,tw,th,tpitch,1);
+}
+static U rsx_vidx(U pos,int indexed){
+    if(!indexed)return pos;
+    U is16=(idx_dma>>4)&1,sz=is16?2:4;
+    B *p=0;
+    if(idx_dma&1){L ea=io_to_ea(idx_off+pos*sz);p=ea?ppe_data(&image,ea,sz):0;}
+    else if(idx_off+pos*sz<=VRAM_SIZE-sz)p=vram+idx_off+pos*sz;
+    return p?(is16?half(p):get(p)):0;
+}
+static void rsx_draw(U first,U count,int indexed){
+    if(count<3||count>4096)return;
+    int is3d=(vp_const[2][3]<-0.5f&&vfmt[0]!=0x1c32&&surf_off!=display[0]&&surf_off!=display[1]);
+    if(rsx_skip_draw){rsx_tris++;if(is3d)rsx_3d_tris++;return;}
+    if(indexed)rsx_idx_draws++;else rsx_draws++;
+    U tw=tex_wh[0]>>16,th=tex_wh[0]&0xffff,tfmt=tex_fmt[0],tpitch=tex_pitch[0];
+    U base_fmt=(tfmt>>8)&0x9f;
+    if(tex_off[0]==0xdc8000&&(surf_off==display[0]||surf_off==display[1])&&!blend_en&&surf_off<=VRAM_SIZE-5120*720&&count==4&&tw==1280&&th==720&&base_fmt==0x85){
+        __builtin_memcpy(vram+surf_off,vram+0xdc8000,5120*720);
+        return;
+    }
+    U tbytes=0;
+    if(tw&&th&&tw<=2048&&th<=2048){
+        if(base_fmt==0x85)tbytes=th*(tpitch?tpitch:tw*4);
+        else if(base_fmt==0x81)tbytes=th*(tpitch?tpitch:tw);
+        else if(base_fmt==0x86)tbytes=((th+3)>>2)*(tpitch?tpitch:((tw+3)>>2)*8);
+        else if(base_fmt==0x87||base_fmt==0x88)tbytes=((th+3)>>2)*(tpitch?tpitch:((tw+3)>>2)*16);
+    }
+    const B *tp=tbytes?rsx_tex_base(0,tbytes):0;
+    RsxVert v0,v1,v2;
+    if(prim_mode==5){
+        for(U i=0;i+2<count;i+=3){
+            U i0=rsx_vidx(first+i,indexed),i1=rsx_vidx(first+i+1,indexed),i2=rsx_vidx(first+i+2,indexed);
+            if(rsx_read_vert(i0,&v0,is3d)&&rsx_read_vert(i1,&v1,is3d)&&rsx_read_vert(i2,&v2,is3d))
+                rsx_tri(&v0,&v1,&v2,tp,tfmt,tw,th,tpitch,is3d);
+        }
+    }else if(prim_mode==6){
+        for(U i=0;i+2<count;i++){
+            U ia=rsx_vidx((i&1)?first+i+1:first+i,indexed),ib=rsx_vidx((i&1)?first+i:first+i+1,indexed),ic=rsx_vidx(first+i+2,indexed);
+            if(rsx_read_vert(ia,&v0,is3d)&&rsx_read_vert(ib,&v1,is3d)&&rsx_read_vert(ic,&v2,is3d))
+                rsx_tri(&v0,&v1,&v2,tp,tfmt,tw,th,tpitch,is3d);
+        }
+    }else if(prim_mode==7){
+        if(!rsx_read_vert(rsx_vidx(first,indexed),&v0,is3d))return;
+        for(U i=1;i+1<count;i++){
+            if(rsx_read_vert(rsx_vidx(first+i,indexed),&v1,is3d)&&rsx_read_vert(rsx_vidx(first+i+1,indexed),&v2,is3d))
+                rsx_tri(&v0,&v1,&v2,tp,tfmt,tw,th,tpitch,is3d);
+        }
+    }else if(prim_mode==8){
+        for(U i=0;i+3<count;i+=4){
+            RsxVert v3;
+            if(rsx_read_vert(rsx_vidx(first+i,indexed),&v0,is3d)&&rsx_read_vert(rsx_vidx(first+i+1,indexed),&v1,is3d)&&
+               rsx_read_vert(rsx_vidx(first+i+2,indexed),&v2,is3d)&&rsx_read_vert(rsx_vidx(first+i+3,indexed),&v3,is3d)){
+                rsx_tri(&v0,&v1,&v2,tp,tfmt,tw,th,tpitch,is3d);
+                rsx_tri(&v0,&v2,&v3,tp,tfmt,tw,th,tpitch,is3d);
+            }
+        }
+    }
+    (void)indexed;
+}

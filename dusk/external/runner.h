@@ -14,7 +14,6 @@ static L hash(const void *data,U size){
 }
 void run(L argc,char *arg){
     int descriptor=argc==2&&(arg[0]=='d'||arg[0]=='r');
-    if(descriptor&&!__builtin_strcmp(arg,"disc3")){extern void select_disc3(void);select_disc3();}
     if(!read_guest(descriptor)){printf("invalid or unsupported ELF\n");fflush(0);_exit(2);}
     if(argc==2&&arg[0]=='i'){printf("Mapped, inspection only\n");fflush(0);_exit(0);}
     if(descriptor&&arg[0]=='r'){fflush(0);int ok=run_process();fflush(0);_exit(!ok);}

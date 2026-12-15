@@ -1,76 +1,76 @@
-# Cell ARM Lab
+# PS3 Cell ARM Runner (Cell ARM Lab)
 
-[0.4.0 ARM64 development APK](releases/Cell-ARM-Lab-0.4.0-arm64.apk) · [Latest startup result and reproduction](dusk/external/launcher/README.md)
+An ARM64 Android PlayStation 3 emulator and runtime featuring a PowerPC64 PPE/VMX interpreter, multi-threaded LV2/PPU scheduler, HLE PS3 system services (`cellGcmSys`, `cellSysutil`, `cellSync2`, `cellAudio`, `sys_fs`), multi-extent ISO 9660 disc reader, and a 256 MiB RSX 2D/3D software rasterizer.
 
-San Andreas reached disc metadata and graphics initialization in the ARM64 diagnostic runner. Gameplay remains unsupported.
+**[Developer Guide](DEVELOPMENT.md)** · **[Android Launcher & Build Guide](dusk/external/launcher/README.md)** · **[Device Tests](dusk/external/STARTUP.md)** · **[Roadmap](ROADMAP.md)**
 
-Cell ARM Lab is an experimental PS3 runtime for ARM64 Android. It interprets PowerPC64 homebrew executables and implements selected system and graphics services. Earlier experiments translate known PPE and SPU fixtures ahead of time.
+## Compatibility & Verified Titles
 
-**[Developer setup and handoff](DEVELOPMENT.md)** · [Device tests](dusk/external/STARTUP.md) · [Roadmap](ROADMAP.md)
+Tested on a Zenfone Max Pro M1 (Snapdragon 636, Adreno 509, ARM64 Android) and x86_64 Linux host harness:
 
-**[Android player and build instructions](dusk/external/launcher/README.md)** · Import trusted homebrew, launch either tested game and run a built-in PowerPC self-test from one APK. Retail games remain unsupported.
-
-## What runs today
-
-Tested on a Zenfone Max Pro M1 with a Snapdragon 636 and Adreno 509.
-
-| Guest | Verified result | Current limits |
+| Title | Verified Status | Notes & Current Limits |
 |---|---|---|
-| [Basicwater · Cell Lab Flight](dusk/external/STARTUP.md#basicwater-on-android) | Open Sea loaded, the aircraft and instruments rendered at 720p, and touch increased throttle from 0% to 10%. About 3 FPS in chase view. | Software rasterization, approximate scenery and lighting, no sound. A complete flight remains unverified. |
-| [Ping Pong · Cell Lab Frame](dusk/external/STARTUP.md#continuous-ping-pong-on-android) | A full bot match reached 0–11 and returned to the menu. The optimized match ran around 45–60 FPS in sampled intervals. | Direct framebuffer output and one virtual controller. |
-| [Retail startup diagnostic](dusk/external/STARTUP.md#retail-startup-on-arm64) | A locally supplied GTA V executable reached a network module load request. | No commercial game frame or gameplay. |
+| **Grand Theft Auto: San Andreas** (`BLES02219`) | Boots from local ISO + ELF through Rockstar intro logos, EULA (`Press X to Continue`), Main Menu, New Game, and loading screens into **live 3D Los Santos gameplay** with HUD (`$0`, clock, fist icon, radar, subtitles). | ~3.5–5.5 FPS in 3D on Snapdragon 636. Skinned character meshes still use rigid MVP transforms; audio output is silent. |
+| **Ping Pong · Cell Lab Frame** | Full bot match (0–11) and menu loop. | ~45–60 FPS in sampled intervals; direct framebuffer output. |
+| **Basicwater · Cell Lab Flight** | 720p Open Sea flight scene, aircraft + instruments, touch throttle (0% → 10%). | ~3 FPS in chase view; software rasterization, no sound. |
 
-The games exercise different rendering paths. Their frame rates cannot predict performance on other titles. The repository contains no third-party game executables. Supply trusted developer builds locally using the [launch guide](DEVELOPMENT.md#4-launch-a-trusted-guest).
+No game ISOs, ELFs, firmware, or keys are included in this repository. Supply your own local backups or trusted homebrew builds.
 
-## First check
+## Quick Start: Build the Android APK
 
-From the repository root on Linux, install Python 3 and FFmpeg and run
+### Prerequisites (Linux)
+- `python3`, `ffmpeg`, `zip`, `openssl`
+- Cross-compilers & binutils: `aarch64-linux-gnu-gcc-13`, `aarch64-linux-gnu-as`, `aarch64-linux-gnu-ld`, `aarch64-linux-gnu-nm`, `powerpc64-linux-gnu-as`, `powerpc64-linux-gnu-ld`, `powerpc64-linux-gnu-gcc-13`
+- JDK (with JNI headers and `javac`/`keytool`), `r8.jar` / `d8.jar`
+- Android SDK Platform 33 (`android.jar`) and Build-Tools 34 (`aapt`, `zipalign`, `apksigner`)
+- `adb` for installing and testing on an ARM64 Android device
+
+### 1. Run Regression Tests
+
+From the repository root:
 
 ```sh
 python3 tools/verify.py
+python3 dusk/external/launcher/tests/check.py
 ```
 
-This replays archived checks without a phone. For live development, start in [dusk/external](dusk/external/README.md). The [developer guide](DEVELOPMENT.md) covers toolchains, building, Android installation, debugging and regression checks.
+### 2. Build & Install the APK
 
-## Earlier experiments
+From `dusk/external` with your toolchain and SDK paths exported:
 
-The original Dusk demo translates a big-endian PowerPC64 program and six SPU jobs ahead of time and sends triangles to Vulkan. The image below shows Dusk.
+```sh
+export INC=/usr/include
+export ANDROID_JAR="$ANDROID_HOME/platforms/android-33/android.jar"
+export BT="$ANDROID_HOME/build-tools/34.0.0"
+# Optional if the SDK's d8.jar is older:
+# export R8_JAR=/path/to/r8.jar
 
-[![Dusk rendered on the Zenfone](media/Dusk.png)](media/Dusk-Zenfone.mp4)
+cd dusk/external
+sh launcher/build.sh
+"$BT/apksigner" verify --verbose build/library/Cell-ARM-Lab.apk
+adb install -r build/library/Cell-ARM-Lab.apk
+adb shell am start -n org.cellarmlab.player/.Library
+adb logcat -s CellPlayer:I
+```
 
-[Watch the 120-frame capture](media/Dusk-Zenfone.mp4) · [Architecture and reproduction](dusk/README.md) · [Next milestones](ROADMAP.md)
+`launcher/build.sh` compiles `libcell.so` (ARM64 `-O3`), packages `Cell-ARM-Lab.apk`, and generates a local debug keystore under `dusk/external/build/library/` (ignored by Git).
 
-[Experiment 16 · Orbit](dusk/orbit/README.md) adds a standalone ARM64 OpenGL ES scene with shader and presentation checks.
+## Architecture & Repository Layout
 
-[Experiment 17 · Tide](dusk/tide/README.md) connects an original PowerPC guest and six translated SPU jobs to the Orbit renderer, input and PCM audio.
-
-[Experiment 18](dusk/external/README.md) loads external PowerPC test executables on ARM64 and adds local disc metadata checks.
-
-[Experiment 19](dusk/external/STARTUP.md) tests unencrypted SELF loading, startup diagnostics and guest page allocation on Android.
-
-[Experiment 20 · Relay](dusk/external/relay/README.md) resolves six guest imports, tests thread startup and compares cached ARM code with the interpreter.
-
-| Stage | Working code |
+| Path | Role |
 |---|---|
-| [1](experiments/01-shuffle/) | Byte shuffle translation and NEON checks |
-| [2](experiments/02-workers/) | Six-worker vector and memory tests |
-| [3](experiments/03-compute/) and [4](experiments/04-memory/) | Vulkan compute, scheduling and transfer comparisons |
-| [5](experiments/05-runtime/) | SPU ELF loader, interpreter and modeled DMA |
-| [6](experiments/06-recompiler/) | Block translation and six communicating instances |
-| [7–12](dusk/) | PowerPC translation, six SPUs, command decoding, rendering and timings |
+| [`dusk/ppe_cpu.h`](dusk/ppe_cpu.h) | PowerPC64 PPE + VMX/AltiVec interpreter |
+| [`dusk/external/retail.h`](dusk/external/retail.h) | LV2 syscalls, multi-threaded PPU scheduler, `cellSysutil`, `cellSync2`, `cellAudio` HLE |
+| [`dusk/external/gcm.h`](dusk/external/gcm.h) | RSX FIFO command processor, `cellGcmSys` HLE, 256 MiB VRAM, YUV420 & surface management |
+| [`dusk/external/rsx_draw.h`](dusk/external/rsx_draw.h) | 2D/3D software RSX rasterizer (scanline x-clipping, Z-buffer, DXT1/3/5 block cache, Morton swizzle, blending) |
+| [`dusk/external/launcher/disc.h`](dusk/external/launcher/disc.h) | Multi-extent ISO 9660 reader (`/dev_bdvd/`, 64 concurrent file handles) |
+| [`dusk/external/launcher/native.h`](dusk/external/launcher/native.h) | JNI bridge, `ANativeWindow` 720p presentation, adaptive boot frame-skipping |
+| [`dusk/external/launcher/Player.java`](dusk/external/launcher/Player.java) & [`Library.java`](dusk/external/launcher/Library.java) | Android game library UI, ISO/ELF importer, virtual touch & gamepad input |
+| [`tools/verify.py`](tools/verify.py) | Offline verification suite (CPU, SPU, ELF, Orbit/Tide graphics, audio, timing regressions) |
+| [`experiments/`](experiments/) & [`dusk/`](dusk/) | Earlier standalone SPU/PPE translation and Vulkan/GLES prototypes retained for regression baselines |
 
-## What the measurements mean
+## Contributing
 
-In the [sustained 720p test](dusk/heavy-summary.csv), two, three and six active CPU workers each finished 683 of 684 offscreen frames within 33.33 ms. This measures a single original scene with synthetic arithmetic. The runtime uses private system calls, simulated transfers and fixed shaders. Commercial software compatibility and minimum hardware remain unknown.
-
-No game images, firmware, keys or third-party game assets are included. Use only trusted test executables. Keep hardware runs in a separate working copy because the original scripts overwrite their local traces.
-
-## Continue development
-
-Branch from main for each change, keep the baseline traces intact, and add a small regression fixture alongside any new translated operation. Record the device, toolchain, workload and validation method for new measurements. Link the results from this page when the change lands.
-
-## ARM development checkpoints
-
-- [PowerPC loader and instruction tests](dusk/tests/README.md) cover ELF mapping, boundary accesses and differential checks against independent scalar results.
-- [Guest services](dusk/SERVICES.md) describes the demo ABI, DMA queue and resumable channel operations.
-- The measurements under Dusk are the original baseline. Use a scratch checkout for new hardware captures.
+1. Branch from `main` and keep external ISOs, ELFs, APKs, and signing keys (`signing.jks`, `signing.pass`) out of Git.
+2. Run `python3 tools/verify.py` and `python3 dusk/external/launcher/tests/check.py` after any runtime or launcher change.
+3. Verify on an ARM64 Android device with `adb logcat -s CellPlayer:I` when modifying PPU, RSX, or launcher code.

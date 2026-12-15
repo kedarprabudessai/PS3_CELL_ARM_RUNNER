@@ -1,9 +1,5 @@
 # Developer handoff
 
-[0.4.0 ARM64 development APK](releases/Cell-ARM-Lab-0.4.0-arm64.apk) · [Latest startup result and reproduction](dusk/external/launcher/README.md)
-
-San Andreas reached disc metadata and graphics initialization in the ARM64 diagnostic runner. Gameplay remains unsupported.
-
 [Project overview](README.md) · [Roadmap](ROADMAP.md) · [Device results and guest hashes](dusk/external/STARTUP.md)
 
 Start with the smallest test that exercises your change. The current Android runtime lives in `dusk/external`. The numbered experiments preserve earlier designs and measurements.
