@@ -12,6 +12,7 @@ static L io_to_ea(U off){
 }
 static U display[8],flip_mode,flip_status;
 static U registered,flipped;
+static U left_stick=0x00800080;
 static U buttons,vblank_handler,flip_handler,gcm_cb_opd;
 static B *graphics_access(L at,U n){
     if(at>=LOCAL&&n<=VRAM_SIZE&&at-LOCAL<=VRAM_SIZE-n)return vram+(at-LOCAL);

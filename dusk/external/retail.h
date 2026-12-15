@@ -159,7 +159,7 @@ static int startup_call(L *g){
         if(nid==0x8b72cda1&&pad_ports&&!g[3]){
             B *p=ppe_data(&image,g[4],132);if(!p)return -1;
             __builtin_memset(p,0,132);put(p,8);put(p+8,buttons);
-            put(p+12,0x00800080);put(p+16,0x00800080);g[3]=0;return 0;
+            put(p+12,0x00800080);put(p+16,left_stick);g[3]=0;return 0;
         }
         if(nid==0x1cf98800&&g[3]>0&&g[3]<=7){pad_ports=g[3];g[3]=0;return 0;}
         if((nid==0xa703a51d||nid==0x3aaad464)&&pad_ports){

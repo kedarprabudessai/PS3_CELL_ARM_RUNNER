@@ -147,8 +147,8 @@ static void rsx_vp_exec(U idx,RsxVert *vt){
     for(U step=0,vpc=vp_start;step<128&&vpc<512;step++,vpc++){
         U w0=vp_prog[vpc][0],w1=vp_prog[vpc][1],w2=vp_prog[vpc][2],w3=vp_prog[vpc][3];
         if(!(w0|w1|w2|w3))break;
-        U vop=(w1>>22)&31,sop=(w0>>22)&31;
-        U cidx=(w1>>12)&0x1ff,iidx=(w1>>8)&15;
+        U vop=(w1>>22)&31,sop=w1>>27;
+        U cidx=(w1>>12)&0x3ff,iidx=(w1>>8)&15;
         if(w3&2){int ci=(int)cidx+a0[w0&3];cidx=(ci>=0&&ci<468)?(U)ci:0;}
         else if(cidx>=468)cidx=0;
         const float *cv=vp_const[cidx];
@@ -156,9 +156,9 @@ static void rsx_vp_exec(U idx,RsxVert *vt){
         U s0=((w1&0xff)<<9)|(w2>>23),s1=(w2>>6)&0x1ffff,s2=((w2&0x3f)<<11)|(w3>>21);
         float a[4],b[4],c[4],vout[4]={0},sr[4]={0};
         if(vop){
-            rsx_vp_src(s0,vr,vin,iidx,cv,(w1>>29)&1,a);
-            rsx_vp_src(s1,vr,vin,iidx,cv,(w1>>28)&1,b);
-            rsx_vp_src(s2,vr,vin,iidx,cv,(w1>>27)&1,c);
+            rsx_vp_src(s0,vr,vin,iidx,cv,(w0>>21)&1,a);
+            rsx_vp_src(s1,vr,vin,iidx,cv,(w0>>22)&1,b);
+            rsx_vp_src(s2,vr,vin,iidx,cv,(w0>>23)&1,c);
             if(vop==1)for(int k=0;k<4;k++)vout[k]=a[k];
             else if(vop==2)for(int k=0;k<4;k++)vout[k]=a[k]*b[k];
             else if(vop==3)for(int k=0;k<4;k++)vout[k]=a[k]+c[k];
@@ -178,7 +178,7 @@ static void rsx_vp_exec(U idx,RsxVert *vt){
             else if(vop==15)for(int k=0;k<4;k++){float fl=a[k];int iv=(int)fl;if((float)iv>fl)iv--;vout[k]=(float)iv;}
         }
         if(sop){
-            rsx_vp_src(s2,vr,vin,iidx,cv,(w1>>27)&1,c);
+            rsx_vp_src(s2,vr,vin,iidx,cv,(w0>>23)&1,c);
             float sv=c[0];
             if(sop==1)sr[0]=sv;
             else if(sop==2)sr[0]=sv!=0.f?1.f/sv:0.f;
@@ -189,12 +189,12 @@ static void rsx_vp_exec(U idx,RsxVert *vt){
         if(vop&&vop!=13){
             U vdst=(w0>>15)&0x3f,wm=(w3>>13)&15,oreg=(w3>>2)&31;
             if(vdst<32)for(int k=0;k<4;k++)if(wm&(8>>k))vr[vdst][k]=vout[k];
-            if(oreg<16)for(int k=0;k<4;k++)if(wm&(8>>k))vo[oreg][k]=vout[k];
+            if(oreg<16&&(w0&(1u<<30)))for(int k=0;k<4;k++)if(wm&(8>>k))vo[oreg][k]=vout[k];
         }
         if(sop){
-            U sdst=(w0>>9)&0x3f,sm=(w3>>9)&15,oreg=(w3>>2)&31;
+            U sdst=(w3>>7)&0x3f,sm=(w3>>17)&15,oreg=(w3>>2)&31;
             if(sdst<32)for(int k=0;k<4;k++)if(sm&(8>>k))vr[sdst][k]=sr[k];
-            if(oreg<16&&((w0>>15)&0x3f)==63&&!vop)for(int k=0;k<4;k++)if(sm&(8>>k))vo[oreg][k]=sr[k];
+            if(oreg<16&&!(w0&(1u<<30)))for(int k=0;k<4;k++)if(sm&(8>>k))vo[oreg][k]=sr[k];
         }
         if(w3&1)break;
     }

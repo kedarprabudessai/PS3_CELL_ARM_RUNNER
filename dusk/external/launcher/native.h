@@ -42,7 +42,8 @@ static jstring result(JNIEnv *env,int ok,L fault){
     }
     return message(env,note);
 }
-JNIEXPORT jstring JNICALL Java_org_cellarmlab_player_Player_step(JNIEnv *env,jclass cls,jobject data,jint input,jint fd){
+JNIEXPORT jstring JNICALL Java_org_cellarmlab_player_Player_step(JNIEnv *env,jclass cls,jobject data,jint input,jint fd,jint stick){
+    left_stick=stick&0x00ff00ff;
     disc_fd=fd;
     buttons=input;
     int ok;L fault=0;
@@ -91,7 +92,7 @@ JNIEXPORT jstring JNICALL Java_org_cellarmlab_player_Player_step(JNIEnv *env,jcl
             rsx_skip_draw=0;
         }
     }else ok=ppe_resume(&image,0,0,startup_call,&fault,&initial);
-    if(ok==3)return 0;
+    if(ok==3)return message(env,"");
     if(ok!=2||!flipped)return result(env,ok,fault);
     if(!window)return message(env,"Display disconnected.");
     Screen buf={0};

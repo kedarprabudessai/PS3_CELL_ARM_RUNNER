@@ -15,7 +15,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class Player extends Activity implements SurfaceHolder.Callback {
     static {System.loadLibrary("cell");}
     private static native String attach(Surface surface);
-    private static native String step(ByteBuffer first,int input,int fd);
+    private static native String step(ByteBuffer first,int input,int fd,int stick);
+    private volatile int stick=0x00800080;
+    private boolean discControls;
     private ParcelFileDescriptor disc;
     private final HandlerThread emulation=new HandlerThread("ARM64 guest");
     private Handler worker;
@@ -37,6 +39,7 @@ public final class Player extends Activity implements SurfaceHolder.Callback {
         key=getIntent().getStringExtra("key");
         title=getIntent().getStringExtra("name");
         flight=getIntent().getBooleanExtra("flight",false);
+        discControls=getIntent().hasExtra("disc")&&getIntent().getStringExtra("disc")!=null&&!flight&&!GuestFile.PONG.equals(key);
         diagnostic="diagnostic".equals(key);
         if(!diagnostic&&(key==null||!key.matches("[a-f0-9]{64}"))){finish();return;}
         emulation.start();worker=new Handler(emulation.getLooper());
@@ -70,17 +73,26 @@ public final class Player extends Activity implements SurfaceHolder.Callback {
     }
     private boolean input(View v,MotionEvent e){
         int a=e.getActionMasked(),mask=0;
+        int axis=0x00800080;
         if(a!=MotionEvent.ACTION_UP&&a!=MotionEvent.ACTION_CANCEL){
             for(int i=0;i<e.getPointerCount();i++){
                 if(a==MotionEvent.ACTION_POINTER_UP&&i==e.getActionIndex())continue;
-                mask|=control(e.getX(i)/v.getWidth(),e.getY(i)/v.getHeight());
+                float x=e.getX(i)/v.getWidth(),y=e.getY(i)/v.getHeight();
+                if(discControls&&x<.45f){
+                    int sx=Math.max(0,Math.min(255,Math.round(128+800*(x-.225f))));
+                    int sy=Math.max(0,Math.min(255,Math.round(128+400*(y-.5f))));
+                    axis=(sx<<16)|sy;
+                }else if(discControls&&y<.23f&&x<.62f)mask|=0x80000;
+                else if(discControls&&y>.76f&&x>.82f)mask|=16;
+                else if(discControls&&y>.76f&&x<.65f)mask|=128;
+                else mask|=control(x,y);
             }
         }
         if(a==MotionEvent.ACTION_DOWN||a==MotionEvent.ACTION_POINTER_DOWN){
             final int pressed=mask;
             edges.getAndUpdate(old->old|pressed);
         }
-        held=mask;
+        stick=axis;held=mask;
         return true;
     }
     public boolean dispatchKeyEvent(KeyEvent e){
@@ -144,7 +156,8 @@ public final class Player extends Activity implements SurfaceHolder.Callback {
                     }
                     started=true;
                 }
-                String error=step(data,held|keys|edges.getAndSet(0),disc==null?-1:disc.getFd());
+                String error=step(data,held|keys|edges.getAndSet(0),disc==null?-1:disc.getFd(),stick);
+                if("".equals(error)){schedule();return;}
                 if(error!=null){report(error);return;}
                 long now=SystemClock.uptimeMillis();
                 if(frames++==0){
@@ -174,14 +187,14 @@ public final class Player extends Activity implements SurfaceHolder.Callback {
     }
     protected void onResume(){super.onResume();if(worker!=null)worker.post(()->{foreground=true;schedule();});}
     protected void onPause(){
-        held=keys=0;edges.set(0);
+        stick=0x00800080;held=keys=0;edges.set(0);
         if(worker!=null)worker.post(()->{foreground=false;schedule();});
         super.onPause();
     }
     public void onBackPressed(){
         if(paused||stopped){finish();return;}
-        paused=true;held=keys=0;edges.set(0);
-        String guide=flight?"Upper right: throttle up\nLower right: throttle down\nMiddle: pitch up or down\nFar left: roll left\nRight of center: roll right":"Left side: up or down\nRight side: Cross / confirm\nTop right corner: Circle / back";
+        paused=true;stick=0x00800080;held=keys=0;edges.set(0);
+        String guide=discControls?"Left area: analog movement\\nRight: Cross • top right: Circle\\nTop center: Start\\nBottom center: Square • bottom right: Triangle":flight?"Upper right: throttle up\nLower right: throttle down\nMiddle: pitch up or down\nFar left: roll left\nRight of center: roll right":"Left side: up or down\nRight side: Cross / confirm\nTop right corner: Circle / back";
         new AlertDialog.Builder(this).setTitle("Paused  ·  "+title).setMessage(guide+(rate.isEmpty()?"":"\n\nLast 30 frames: "+rate))
           .setNegativeButton("Library",(d,w)->finish()).setPositiveButton("Resume",null)
           .setOnDismissListener(d->{if(!isFinishing()){immersive();paused=false;worker.post(this::schedule);}}).show();

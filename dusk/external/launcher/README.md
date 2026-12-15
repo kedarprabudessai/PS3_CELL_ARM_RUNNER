@@ -1,8 +1,16 @@
-# Cell ARM Lab for Android · 0.6.1
+# Cell ARM Lab for Android · 0.6.3
 
 ARM64 Android PS3 runtime and launcher. Imports local PowerPC64 ELFs, unencrypted developer SELFs, or ISO 9660 disc images alongside a prepared ELF, runs them on the project's PowerPC64 PPE/VMX interpreter and 256 MiB RSX 2D/3D software rasterizer, and includes a built-in PowerPC self-test.
 
 The gameplay report below comes from the reference project. See [integration checks](../../../DEVELOPMENT.md) for the scope of local testing.
+
+## 0.6.3 device checks
+
+San Andreas BLES02219 reached the opening airport sequence and the street with the bicycle marker on a Zenfone Max Pro M1. This clears the previous stop at PC 0xFA300. Character meshes are missing or severely distorted, textures and text are corrupted and output is silent. Do not use the 0.6.1 frame rate as a baseline. The new counter excludes interpreter slices without a posted frame.
+
+For paired disc games, touch the left portion of the screen like a stick centered at 22.5% width and 50% height. Release to center. Tap upper center for Start, middle right for Cross, upper right for Circle, lower center for Square or lower right for Triangle. Android Back pauses.
+
+Run `python3 launcher/tests/vertex.py` to check vector and scalar register routing. Run `python3 launcher/tests/stvebx.py` after building the runner. Copy build/stvebx.elf and build/runner-high into an Android test directory. Run `./runner-high <stvebx.elf` there and expect STVEBX PASS. This uses all 16 byte lanes, zero-base addressing and adjacent byte guards.
 
 ## Retail & ISO Support
 
