@@ -24,7 +24,7 @@ static int submit_batch(const B *tp,U fmt,U w,U h,U pitch,U span){
     }
     // Small draws cost more to upload than to shade locally.
     static U accepted;
-    if(offsets[3600]>262144||offsets[3600]<(accepted?2000:500))return 0;
+    if(offsets[3600]>262144||offsets[3600]<(accepted?12000:500))return 0;
     for(U i=0;i<projected_count;i++){
         for(int y=bounds[i].top;y<=bounds[i].bottom;y++)
             for(int x=bounds[i].left;x<=bounds[i].right;x++)references[cursor[y*80+x]++]=i;
