@@ -207,6 +207,10 @@ static void rsx_tri_screen(const RsxVert *v0,const RsxVert *v1,const RsxVert *v2
             if(depth_en&&is3d&&pz>=zrow[x])continue;
             B tc[4]={255,255,255,255};
             if(tp)rsx_sample(tp,tfmt,tw,th,tpitch,tu,tv,tc);
+            tc[0]=(B)((tc[0]*(v0->c[3]+1))>>8);
+            tc[1]=(B)((tc[1]*(v0->c[0]+1))>>8);
+            tc[2]=(B)((tc[2]*(v0->c[1]+1))>>8);
+            tc[3]=(B)((tc[3]*(v0->c[2]+1))>>8);
             U a=tc[0];
             if(blend_en){
                 if(blend_s!=1&&!a)continue;

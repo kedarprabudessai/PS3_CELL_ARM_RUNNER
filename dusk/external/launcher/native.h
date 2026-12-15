@@ -57,7 +57,6 @@ JNIEXPORT jstring JNICALL Java_org_cellarmlab_player_Player_step(JNIEnv *env,jcl
         if(!accepted)accepted=self?load_self(n,0):ppe_load_entry(&image,mainmem,sizeof mainmem,file,n,0);
         if(!accepted)return message(env,"Cannot load this executable. Only supported big-endian PowerPC64 ELF and unencrypted developer SELF layouts can run.");
         launched=1;
-        rsx_coarse_3d=1;
         ok=probe();fault=last_fault;
     }else if(image.prx_size){
         static int seen_3d;
