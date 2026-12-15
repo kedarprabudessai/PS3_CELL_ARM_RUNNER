@@ -91,6 +91,14 @@ static int lv2_sem_call(L *g){
     return -1;
 }
 static U audio_buf,audio_ch,audio_blk;
+#ifdef LIBRARY_APP
+#include "launcher/pcm.h"
+static L ppu_ns,rsx_ns;
+static L perf_ns(void){
+    extern int clock_gettime(int,L*);
+    L ts[2]={0,0};clock_gettime(1,ts);return ts[0]*1000000000UL+ts[1];
+}
+#endif
 static int audio_call(L *g,U nid){
     B *p;
     if(nid==0x0b168f92||nid==0xca5ac370||nid==0x89be28f2||nid==0x5b1e2c73||
@@ -526,7 +534,13 @@ static int run_ppu_threads(PpeContext *main_ctx,L *fault){
             if(ppu_threads[idx].state==TH_READY){ppu_current=idx;found=1;break;}
         }
         if(!found)return 0;
+#ifdef LIBRARY_APP
+        L cpu_start=perf_ns();
+#endif
         int rc=ppe_resume_slice(&image,0,0,startup_call,fault,&ppu_threads[ppu_current].cpu,200000u);
+#ifdef LIBRARY_APP
+        ppu_ns+=perf_ns()-cpu_start;
+#endif
         L total=0;
         for(U i=0;i<MAX_PPU_THREADS;i++)total+=ppu_threads[i].cpu.retired;
         main_ctx->retired=total;
@@ -538,8 +552,19 @@ static int run_ppu_threads(PpeContext *main_ctx,L *fault){
             }
             if(ppu_current==0)return 1;
         }
-        if(io&&get(mainmem+CTRL)!=get(mainmem+CTRL+4))labels();
+        if(io&&get(mainmem+CTRL)!=get(mainmem+CTRL+4)){
+#ifdef LIBRARY_APP
+            L rsx_start=perf_ns();
+#endif
+            labels();
+#ifdef LIBRARY_APP
+            rsx_ns+=perf_ns()-rsx_start;
+#endif
+        }
         if(vblank_handler&&(budget%64)==63){
+#ifdef LIBRARY_APP
+            if(audio_buf&&audio_blk)queue_audio(get(mainmem+audio_buf));
+#endif
             if(audio_buf&&audio_blk)put(mainmem+audio_buf,(get(mainmem+audio_buf)+1)%audio_blk);
             run_gcm_callback(vblank_handler);
         }

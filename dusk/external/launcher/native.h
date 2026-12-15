@@ -13,6 +13,16 @@ static L mono_ms(void){
     clock_gettime(1,ts);
     return ts[0]*1000L+(ts[1]/1000000L);
 }
+extern int __android_log_print(int,const char*,const char*,...);
+#include "profile.h"
+JNIEXPORT jint JNICALL Java_org_cellarmlab_player_Player_pcm(JNIEnv *env,jclass cls,jshortArray out){
+    U n=pcm_used;
+    if(n&&(*env)->GetArrayLength(env,out)>=(int)n){
+        (*env)->SetShortArrayRegion(env,out,0,n,pcm_fifo);
+        pcm_used=0;return n;
+    }
+    return 0;
+}
 static int launched;
 static void *window;
 static jstring message(JNIEnv *env,const char *s){return (*env)->NewStringUTF(env,s);}
@@ -57,6 +67,7 @@ JNIEXPORT jstring JNICALL Java_org_cellarmlab_player_Player_step(JNIEnv *env,jcl
         int accepted=self?load_self(n,1):ppe_load_entry(&image,mainmem,sizeof mainmem,file,n,1);
         if(!accepted)accepted=self?load_self(n,0):ppe_load_entry(&image,mainmem,sizeof mainmem,file,n,0);
         if(!accepted)return message(env,"Cannot load this executable. Only supported big-endian PowerPC64 ELF and unencrypted developer SELF layouts can run.");
+        if(image.prx_size)warm_jit();
         launched=1;
         ok=probe();fault=last_fault;
     }else if(image.prx_size){
@@ -95,13 +106,17 @@ JNIEXPORT jstring JNICALL Java_org_cellarmlab_player_Player_step(JNIEnv *env,jcl
     if(ok==3)return message(env,"");
     if(ok!=2||!flipped)return result(env,ok,fault);
     if(!window)return message(env,"Display disconnected.");
+    L begin=mono_ms();
     Screen buf={0};
     if(ANativeWindow_lock(window,&buf,0))return message(env,"Cannot lock the display surface.");
     int valid=buf.width==1280&&buf.height==720&&buf.stride>=1280&&buf.format==1;
     if(valid){
         const U *s=(const U*)(vram+display[flipped-1]);
         extern int gpu_scanout(const U*,U*,int);
-        if(!gpu_scanout(s,(U*)buf.bits,buf.stride))
+        // Use the first frame for Vulkan validation. Later CPU-resident frames
+        // can be packed directly into the window without another queue wait.
+        static U validated;
+        if(validated++||!gpu_scanout(s,(U*)buf.bits,buf.stride))
         for(int y=0;y<720;y++){
             U *dst=(U*)(buf.bits+4*y*buf.stride);
             for(int x=0;x<1280;x++,s++)dst[x]=(*s>>8)|0xff000000u;
@@ -109,5 +124,6 @@ JNIEXPORT jstring JNICALL Java_org_cellarmlab_player_Player_step(JNIEnv *env,jcl
     }
     flipped=0;
     if(ANativeWindow_unlockAndPost(window)||!valid)return message(env,"Frame presentation failed.");
+    report_frame(begin);
     return 0;
 }

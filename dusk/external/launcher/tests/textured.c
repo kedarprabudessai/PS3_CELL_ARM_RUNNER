@@ -17,6 +17,7 @@ static int verify(void){
         }else if(fmt>=0x87){
             tex[0]=fmt==0x87?0xffffffff:255;tex[1]=fmt==0x87?0xffffffff:0;
         }
+        gpu_invalidate();
         for(unsigned i=0;i<pixels;i++){frame[i]=0;z[i]=i%7?.75f:.125f;}
         if(!gpu_draw(frame,z,tex,cfg,tri,1,starts,indices))return 2;
         unsigned errors=0;
@@ -38,6 +39,7 @@ static int verify(void){
     uint32_t block[]={0x800000ffu,2u,0x0000f800,0};
     uint32_t cfg[]={4,4,4,0x88,1,1,111,16};
     for(int j=0;j<3;j++){tri[j].u=.375f;tri[j].v=.375f;}
+    gpu_invalidate();
     for(unsigned i=0;i<pixels;i++){frame[i]=0;z[i]=1;}
     // Selector 5 interpolates 3/7 of 255 = 109.
     if(!gpu_draw(frame,z,block,cfg,tri,1,starts,indices)||frame[0]!=0||z[0]!=1)return 4;

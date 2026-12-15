@@ -23,11 +23,13 @@ Conditional vertex writes and separate address registers restored visible charac
 
 A live DXT1 game draw reached Adreno 509 through Vulkan. The shader covers a subset of opaque 720p batches. Cache transformed vertices and DXT blocks within each draw only. The next performance experiment should keep color and depth on the GPU across compatible draws, with synchronization at guest reads or CPU fallback. Compare the same scene and camera before attributing speed changes to any one optimization.
 
-## Next Development Tasks
+## 0.7.1 status and next work
 
-1. **Skeletal / Vertex Program (`vp_prog`) Skinning**: Validate the partial NV40 vertex program interpreter and bone-matrix skinning in [`rsx_draw.h`](dusk/external/rsx_draw.h) so animated character meshes render without rigid-transform distortion.
-2. **Hardware OpenGL ES / Vulkan RSX Backend**: Offload 3D triangle rasterization and DXT texture sampling from CPU to Adreno/Mali GPUs to reach 30+ FPS.
-3. **PowerPC64 → ARM64 JIT Recompiler**: Compile hot PPU blocks to native AArch64 machine code (extending [`dusk/external/relay/`](dusk/external/relay/README.md)) to remove interpreter bottlenecks.
-4. **Audio Output (`cellAudio` → Android AudioTrack / AAudio)**: Mix `cellAudio` port buffers into real-time Android PCM playback.
+1. Use CellPerf and tools/frame_report.py to separate interpreter, graphics and presentation costs over the same gameplay interval. Distinguish loading screens from player-controlled movement.
+2. Expand ARM64 coverage with guarded memory operations and control flow. Differential-test register aliasing, faults, branch targets and instruction budgets. Revisit VMX multiply-add only after resolving the vector mismatch.
+3. Continue using validated hot offsets across launches. Compare compilation and execution times before adopting a persistent native code format.
+4. Reduce GPU readbacks. Compatible draws can reuse mapped inputs, but each GPU batch still writes through to CPU memory and waits for completion.
+5. Diagnose the map stall with startup skipping disabled. Measure frame times and audio ring activity before attempting audio synchronization.
+6. Trace the remaining stretched officer geometry, bright sky and vehicle materials. Compare identical poses across CPU and Vulkan paths.
 
-See the [Developer Guide](DEVELOPMENT.md) for source entry points, build prerequisites, and validation commands.
+See the [developer guide](DEVELOPMENT.md) for build and validation commands.

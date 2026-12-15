@@ -165,3 +165,36 @@ The executable uses the actual Vulkan pipeline with deterministic inputs. It com
 The player clips and projects vertices on the CPU. For eligible textured draws it bins screen triangles into 16×16 tiles and processes each pixel in guest submission order. Limits include 720p targets with 5120-byte pitch, opaque depth-writing lists or strips, less or less-equal comparison, and at most 256 triangles in a tile. Unsupported or small draws use CPU rendering. Thresholds in rsx_batch.h are heuristics. The first eligible upload uses a lower threshold for device verification. This backend copies color and depth both ways and waits for the queue after each dispatch. Inspect transfer and synchronization cost before lowering thresholds.
 
 Use the guest PID when checking logs so standalone fixture submissions cannot be mistaken for in-game draws. CellGPU logs the first batch and every hundredth thereafter. CellDraw reports cache counts per roughly one million references and elapsed time for groups of 10,000 draws, including skipped calls. Frame counts refer to posted frames. A cache hit percentage does not measure the frame-rate improvement.
+
+## 0.7.1 ARM64 execution and profiling
+
+The retail player invokes [the block compiler](dusk/ppe_jit.h) from [the interpreter](dusk/ppe_cpu.h). A 16-byte-aligned eligible guest address becomes a candidate after 32 visits. A straight-line block covers 3–24 supported operations, stopping before unsupported instructions or register exhaustion. GPRs use x2–x15, with scratch registers for immediates and masks. Bitwise VMX and floating add/subtract use NEON. VMX multiply-add stays interpreted after a differential mismatch. Loads, stores, control flow and system calls remain on the interpreter.
+
+Each execution checks source bytes, the executable range and the remaining slice budget. The single execution worker alternates writable and executable page permissions and synchronizes the instruction cache. Allocation or permission failures disable native execution for that process. A private per-guest profile stores offsets only. Startup validates offsets against executable segments and regenerates native code. Never load machine instructions from the profile file.
+
+From dusk/external, after building the launcher, run the following.
+
+```sh
+python3 launcher/tests/pcm.py
+python3 launcher/tests/raster.py
+sh launcher/tests/jit.sh
+adb push build/library/jit /data/local/tmp/cell-jit
+adb shell chmod 755 /data/local/tmp/cell-jit
+adb shell /data/local/tmp/cell-jit
+adb logcat -d -s CellTest:I
+```
+
+Expect exit 0 and a new PASS line. The fixture compares 4,096 randomized blocks with the interpreter, then checks the hot threshold, remaining budget, unsupported instruction boundary and code invalidation. Verify the guest log separately. The standalone process uses different addresses and inputs from the game.
+
+CellPerf reports 30-frame windows. CPU measures PPU slices including callbacks, RSX measures separate command drains, and post includes Android window operations. These are wall times and may exclude work elsewhere. Ops, JIT, calls, blocks, VMX and PCM are cumulative. Difference the counters before computing interval coverage. VMX counts vector instructions emitted, not executions. PCM counts blocks containing nonzero samples. A silent game does not demonstrate synchronized audio. CellGPU reports reuse only at logged batch milestones. Keep separate logs per guest PID.
+
+### Zenfone 0.7.1 warm launch
+
+On the repeated BLES02219 launch, 1,867 offsets recompiled and the first logged Vulkan texture submission included 429 triangles. Two successive street windows following the bicycle prompt reported the following values.
+
+| Frames | Elapsed ms | PPU ms | Separate RSX ms | Post ms | JIT coverage |
+|---|---:|---:|---:|---:|---:|
+| 242–271 | 29,806 | 12,743 | 16,938 | 117 | 2.570% |
+| 272–301 | 35,922 | 13,776 | 22,023 | 111 | 2.577% |
+
+No nonzero PCM blocks or VMX operations emitted by the game JIT were reported in these windows. The standalone comparisons did exercise NEON. The sample includes screen recording and ADB monitoring. It is unsuitable for a precise comparison with unmonitored runs. The cache is a profile of locations, not a disk cache of native code. GPU readbacks and queue waits remain. RGB blend factors now include source and destination color factors for 3D additive blending. The rest of the material model is incomplete.

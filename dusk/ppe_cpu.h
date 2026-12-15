@@ -6,6 +6,9 @@
 #include "ppe_blit.h"
 #endif
 
+#if defined(LIBRARY_APP) && defined(__aarch64__)
+#include "ppe_jit.h"
+#endif
 // Small, bounded interpreter for the direct-entry test ABI. BLR returns
 // to the host. Data accesses use the flat guest RAM, including scratch space.
 typedef struct {
@@ -49,6 +52,17 @@ static int ppe_resume_slice(const PpeImage *im, uint64_t arg, void (*svc)(uint64
             }
         }
         uint32_t w=be32(im->memory+ip);
+#ifdef CELL_PPE_JIT
+        if(ctx&&im->prx_size&&ip<=0xffffffffu&&!(ip&15)&&
+           (w>>26)<32&&((0xcf20c090u>>(w>>26))&1u)){
+            unsigned count=jit_try(im->memory+ip,ip,(high-ip+3)/4,limit-step,g,ctx->vr);
+            if(count){
+                ip+=4*count;step+=count-1;ctx->retired+=count;
+                if(fault)*fault=ip-4;
+                continue;
+            }
+        }
+#endif
 #ifdef HOMEBREW_HIGH
         if(w==0x7d2b1bd6&&ip>=low+8&&high-ip>=49){
             unsigned ops=blit_row(im,ip,g,cr,100000000u-step);

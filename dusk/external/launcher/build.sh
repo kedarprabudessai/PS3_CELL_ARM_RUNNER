@@ -15,6 +15,8 @@ $T-gcc-13 -Ibuild -I"$D/include" -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/li
  -fno-stack-protector -ffunction-sections -fdata-sections -fvisibility=hidden -fPIC -c engine.c -o "$D/core.o"
 glslangValidator -V --vn scanout launcher/scanout.comp -o "$D/scanout.inc"
 $T-gcc-13 -I"$D" -I"${VK_INC:-/usr/include}" -O3 -ffreestanding -fPIC -fvisibility=hidden -c launcher/scanout.c -o "$D/scanout.o"
+$T-ld -r "$D/core.o" "$($T-gcc-13 -print-libgcc-file-name)" -o "$D/core-linked.o"
+mv "$D/core-linked.o" "$D/core.o"
 # Link against generated symbol stubs. Android supplies the system libraries.
 for lib in libc libandroid liblog libz libvulkan;do
  $T-nm -u "$D/core.o" "$D/scanout.o" | sort -u | awk -v lib="$lib" '$1=="U"{

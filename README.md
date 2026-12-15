@@ -4,13 +4,15 @@ An ARM64 Android PlayStation 3 emulator and runtime featuring a PowerPC64 PPE/VM
 
 **[Developer Guide](DEVELOPMENT.md)** · **[Android Launcher & Build Guide](dusk/external/launcher/README.md)** · **[Device Tests](dusk/external/STARTUP.md)** · **[Roadmap](ROADMAP.md)**
 
-## Cell ARM Lab 0.6.10
+## Cell ARM Lab 0.7.1
 
-[Signed Android build](releases/Cell-ARM-Lab-0.6.10-arm64.apk) · [Checksums](releases/SHA256SUMS) · [Test and handoff notes](DEVELOPMENT.md)
+[Signed Android build](releases/Cell-ARM-Lab-0.7.1-arm64.apk) · [Checksums](releases/SHA256SUMS) · [Test and handoff notes](DEVELOPMENT.md)
 
-The ARM64 player now sends eligible opaque textured 3D draws to an independent tiled Vulkan compute shader. The CPU still handles projection, clipping, blending and unsupported draws. Vertex results and decoded texture blocks are cached within each draw. The base runtime incorporates [earlier project work through 100b842](https://github.com/kedarprabudessai/PS3_CELL_ARM_RUNNER/commit/100b842).
+The ARM64 player now compiles selected PowerPC register blocks to ARM64 and NEON. Unsupported instructions use the interpreter. A private per-game profile stores hot guest offsets and rebuilds native blocks at launch. The hybrid Vulkan renderer reuses compatible mapped inputs and still reads completed batches back to the CPU. Earlier work is integrated through [100b842](https://github.com/kedarprabudessai/PS3_CELL_ARM_RUNNER/commit/100b842).
 
-On a Zenfone Max Pro M1 the game submitted a 364-triangle DXT1 batch to the Adreno 509. Four texture fixtures passed color and depth comparisons. Uniforms and faces improved in the opening police scene. A stretched officer mesh across several shots, overexposed sky and cars, and silent audio remain. Two consecutive 30-frame windows took 14.5 and 37.3 seconds, or about 1.16 posted FPS combined. This is an experimental build. See [device checks and limits](DEVELOPMENT.md#textured-vulkan-validation).
+**Zenfone Max Pro M1, San Andreas BLES02219:** the signed APK reached the bicycle tutorial and responded to touch movement. Two consecutive street samples took 29.806 and 35.922 seconds for 30 frames each, averaging 0.91 posted FPS. Individual intervals ranged from 375 to 2,182 ms. Approximately 2.6% of the reported guest instructions used the JIT in these samples. There is no demonstrated gameplay speedup.
+
+The game remains silent despite a new stereo output path. Overbright vehicles, missing materials, distorted geometry and frame stalls remain. Startup can skip draws. Gameplay disables deliberate skipping after the 3D threshold. See the [profiling guide](DEVELOPMENT.md#071-arm64-execution-and-profiling) for validation and remaining limitations.
 
 To test a disc, import the local ISO and its matching prepared PowerPC64 ELF together. A standalone ISO is insufficient. No commercial games, firmware or keys are bundled.
 

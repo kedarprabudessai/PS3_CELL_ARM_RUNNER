@@ -318,6 +318,7 @@ static int rsx_read_vert(U idx,RsxVert *out,int is3d){
 }
 #ifdef LIBRARY_APP
 #include "rsx_batch.h"
+extern void gpu_invalidate(void);
 #endif
 static void rsx_tri_screen(const RsxVert *v0,const RsxVert *v1,const RsxVert *v2,
                            const B *tp,U tfmt,U tw,U th,U tpitch,int is3d){
@@ -342,6 +343,9 @@ static void rsx_tri_screen(const RsxVert *v0,const RsxVert *v1,const RsxVert *v2
         bounds[i].top=miny/16;bounds[i].bottom=(maxy-1)/16;
         return;
     }
+#endif
+#ifdef LIBRARY_APP
+    gpu_invalidate();
 #endif
     U pitch=surf_pitch?surf_pitch:5120;
     float dw0_dx=(y1-y2)*inv,dw1_dx=(y2-y0)*inv;
@@ -393,6 +397,20 @@ static void rsx_tri_screen(const RsxVert *v0,const RsxVert *v1,const RsxVert *v2
             }
             U a=tc[0];
             if(alpha_en&&!rsx_compare(alpha_func,a,alpha_ref))continue;
+            if(blend_en&&is3d&&blend_s<=0x307&&blend_d<=0x307&&
+               (blend_s<=1||blend_s>=0x300)&&(blend_d<=1||blend_d>=0x300)){
+                B *dest=row+x*4;
+                for(int k=1;k<=3;k++){
+                    U factors[10]={0,255,tc[k],255-tc[k],a,255-a,dest[0],255-dest[0],dest[k],255-dest[k]};
+                    U src_factor=factors[blend_s<2?blend_s:blend_s-0x300+2];
+                    U dst_factor=factors[blend_d<2?blend_d:blend_d-0x300+2];
+                    U value=(tc[k]*src_factor+dest[k]*dst_factor+127)/255;
+                    dest[k]=value>255?255:(B)value;
+                }
+                if(depth_en&&depth_write)zrow[x]=pz;
+                dest[0]=255;rsx_px++;
+                continue;
+            }
             if(blend_en){
                 if(blend_s!=1&&!a)continue;
                 if((blend_d==1||blend_d==0x0301)&&!(tc[1]|tc[2]|tc[3]))continue;
@@ -494,6 +512,9 @@ static void rsx_draw_impl(U first,U count,int indexed){
     U tw=tex_wh[0]>>16,th=tex_wh[0]&0xffff,tfmt=tex_fmt[0],tpitch=tex_pitch[0];
     U base_fmt=(tfmt>>8)&0x9f;
     if(tex_off[0]==0xdc8000&&(surf_off==display[0]||surf_off==display[1])&&!blend_en&&surf_off<=VRAM_SIZE-5120*720&&count==4&&tw==1280&&th==720&&base_fmt==0x85){
+#ifdef LIBRARY_APP
+        gpu_invalidate();
+#endif
         __builtin_memcpy(vram+surf_off,vram+0xdc8000,5120*720);
         return;
     }

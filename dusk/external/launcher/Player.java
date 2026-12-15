@@ -16,6 +16,49 @@ public final class Player extends Activity implements SurfaceHolder.Callback {
     static {System.loadLibrary("cell");}
     private static native String attach(Surface surface);
     private static native String step(ByteBuffer first,int input,int fd,int stick);
+    private static native int[] profile(int[] offsets);
+    private static native int pcm(short[] samples);
+    private final short[] samples=new short[8192];
+    private android.media.AudioTrack track;
+    private boolean muted;
+    private long deadline;
+    private void sound(){
+        int count=pcm(samples);
+        if(count==0||muted)return;
+        try{
+            if(track==null){
+                int mask=android.media.AudioFormat.CHANNEL_OUT_STEREO;
+                int fmt=android.media.AudioFormat.ENCODING_PCM_16BIT;
+                int capacity=Math.max(16384,android.media.AudioTrack.getMinBufferSize(48000,mask,fmt));
+                track=new android.media.AudioTrack(android.media.AudioManager.STREAM_MUSIC,48000,mask,fmt,capacity,android.media.AudioTrack.MODE_STREAM);
+                track.play();
+            }
+            int wrote=track.write(samples,0,count,android.media.AudioTrack.WRITE_NON_BLOCKING);
+            if(wrote<0)muted=true;
+        }catch(RuntimeException ex){muted=true;Log.w("CellPlayer","Audio unavailable",ex);}
+    }
+    private File cacheFile(){return new File(getCacheDir(),key+".ppe-v1");}
+    private void restoreProfile(){
+        if(diagnostic)return;
+        try(DataInputStream in=new DataInputStream(new BufferedInputStream(new FileInputStream(cacheFile())))){
+            int n=in.readInt();
+            if(n<1||n>16384)return;
+            int[] offsets=new int[n];
+            for(int i=0;i<n;i++)offsets[i]=in.readInt();
+            profile(offsets);
+        }catch(IOException ignored){}
+    }
+    private void saveProfile(){
+        if(diagnostic||!started||disc==null)return;
+        int[] offsets=profile(null);
+        if(offsets.length==0)return;
+        File dest=cacheFile(),tmp=new File(dest.getPath()+".tmp");
+        try(DataOutputStream out=new DataOutputStream(new BufferedOutputStream(new FileOutputStream(tmp)))){
+            out.writeInt(offsets.length);
+            for(int off:offsets)out.writeInt(off);
+        }catch(IOException ex){return;}
+        if(!tmp.renameTo(dest))Log.w("CellPlayer","Profile save failed");
+    }
     private volatile int stick=0x00800080;
     private boolean discControls;
     private ParcelFileDescriptor disc;
@@ -154,9 +197,11 @@ public final class Player extends Activity implements SurfaceHolder.Callback {
                         disc=getContentResolver().openFileDescriptor(android.net.Uri.parse(uri),"r");
                         if(disc==null){report("Disc unavailable. Import the ISO again.");return;}
                     }
+                    if(disc!=null)restoreProfile();
                     started=true;
                 }
                 String error=step(data,held|keys|edges.getAndSet(0),disc==null?-1:disc.getFd(),stick);
+                if(disc!=null)sound();
                 if("".equals(error)){schedule();return;}
                 if(error!=null){report(error);return;}
                 long now=SystemClock.uptimeMillis();
@@ -168,7 +213,11 @@ public final class Player extends Activity implements SurfaceHolder.Callback {
                     rate=String.format(java.util.Locale.ROOT,"%.1f FPS",30000.0/Math.max(1,now-epoch));
                     Log.i("CellPlayer","Frames "+frames+", ms per 30: "+(now-epoch));epoch=now;
                 }
-                if(!paused)worker.postAtTime(this,Math.max(now,begin+16));
+                if(frames%120==30)saveProfile();
+                // Bound catch-up to one display interval. Slow frames run immediately.
+                if(deadline==0||now>deadline+17)deadline=now;
+                else deadline+=16+(frames%3==0?0:1);
+                if(!paused)worker.postAtTime(this,Math.max(now,deadline));
             }catch(Exception e){report("Cannot open the game or disc. Restore the file or import it again.");}
         }
     };
@@ -185,14 +234,15 @@ public final class Player extends Activity implements SurfaceHolder.Callback {
     public void surfaceDestroyed(SurfaceHolder holder){
         if(worker!=null)worker.post(()->{connected=false;attach(null);schedule();});
     }
-    protected void onResume(){super.onResume();if(worker!=null)worker.post(()->{foreground=true;schedule();});}
+    protected void onResume(){super.onResume();if(worker!=null)worker.post(()->{foreground=true;if(track!=null)track.play();schedule();});}
     protected void onPause(){
         stick=0x00800080;held=keys=0;edges.set(0);
-        if(worker!=null)worker.post(()->{foreground=false;schedule();});
+        if(worker!=null)worker.post(()->{foreground=false;saveProfile();deadline=0;if(track!=null){track.pause();track.flush();}schedule();});
         super.onPause();
     }
     public void onBackPressed(){
         if(paused||stopped){finish();return;}
+        worker.post(this::saveProfile);
         paused=true;stick=0x00800080;held=keys=0;edges.set(0);
         String guide=discControls?"Left area: analog movement\nRight: Cross • top right: Circle\nTop center: Start\nBottom center: Square • bottom right: Triangle":flight?"Upper right: throttle up\nLower right: throttle down\nMiddle: pitch up or down\nFar left: roll left\nRight of center: roll right":"Left side: up or down\nRight side: Cross / confirm\nTop right corner: Circle / back";
         new AlertDialog.Builder(this).setTitle("Paused  ·  "+title).setMessage(guide+(rate.isEmpty()?"":"\n\nLast 30 frames: "+rate))

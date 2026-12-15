@@ -50,6 +50,10 @@ static void rsx_yuv_blit(void){
     }
 }
 static int labels(void){
+#ifdef LIBRARY_APP
+    // Guest code may have written VRAM between command streams.
+    gpu_invalidate();
+#endif
     U end=get(mainmem+CTRL),at=get(mainmem+CTRL+4),target=4096,ret[8],sp=0;
     if(!end)return 1;
     if(!at)at=end>=io_len?(end&~(U)(BLOCK-1)):4096;
@@ -89,6 +93,9 @@ static int labels(void){
         }else if(m==0x1d90&&n>=1){
             clear_val=get(dp+4);
         }else if(m==0x1d94&&n>=1){
+#ifdef LIBRARY_APP
+            gpu_invalidate();
+#endif
             U cm=get(dp+4);
             if((cm&0xf0)&&surf_off<=VRAM_SIZE-5120*720){
                 U c=__builtin_bswap32(clear_val),p=surf_pitch?surf_pitch:5120;
@@ -136,6 +143,9 @@ static int labels(void){
         }else if(m==0x1814&&n>=1){
             if(prim_mode==6&&(tex_fmt[0]&0xff00)==0xa100&&
                tex_wh[0]==0x028001e0&&tex_wh[1]==0x014000f0&&tex_wh[2]==0x014000f0){
+#ifdef LIBRARY_APP
+                gpu_invalidate();
+#endif
                 rsx_yuv_blit();
             }else{
                 rsx_ranges(dp+4,n,0);

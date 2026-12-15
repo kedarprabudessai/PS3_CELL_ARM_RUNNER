@@ -1,0 +1,49 @@
+// Only guest offsets are persisted. Recompile from the current executable,
+// never interpret a disk file as native code.
+static jint warm_pc[JIT_SLOTS];
+static unsigned warm_count;
+JNIEXPORT jintArray JNICALL Java_org_cellarmlab_player_Player_profile(JNIEnv *env,jclass cls,jintArray input){
+    if(input){
+        jsize n=(*env)->GetArrayLength(env,input);
+        if(n>0&&n<=JIT_SLOTS){
+            (*env)->GetIntArrayRegion(env,input,0,n,warm_pc);warm_count=n;
+        }
+        return 0;
+    }
+    unsigned count=0;
+    for(unsigned i=0;i<JIT_SLOTS;i++)if(jit_table[i].fn)warm_pc[count++]=jit_table[i].guest_pc;
+    jintArray out=(*env)->NewIntArray(env,count);
+    if(out&&count)(*env)->SetIntArrayRegion(env,out,0,count,warm_pc);
+    return out;
+}
+static void warm_jit(void){
+    for(unsigned i=0;i<warm_count;i++){
+        uint32_t addr=warm_pc[i];
+        if((addr&15)||!ppe_can_fetch(&image,addr))continue;
+        JitSlot *slot=jit_slot(addr);
+        if(slot->fn)continue;
+        unsigned n=0;
+        while(n<JIT_MAX&&ppe_can_fetch(&image,(L)addr+4*n))n++;
+        slot->guest_pc=addr;
+        jit_compile(slot,image.memory+addr,n);
+    }
+    __android_log_print(4,"CellPerf","Warm blocks %u of %u, disabled %u",jit_blocks,warm_count,jit_failed);
+}
+static L last_frame,frame_total,frame_max,frame_min=~0UL,frame_count,post_time;
+static void report_frame(L begin){
+    L now=mono_ms();
+    post_time+=now-begin;
+    if(last_frame){
+        L dt=now-last_frame;
+        if(dt>frame_max)frame_max=dt;
+        if(dt<frame_min)frame_min=dt;
+        frame_total+=dt;
+        if(++frame_count==30){
+            __android_log_print(4,"CellPerf","30 frames ms=%lu min=%lu max=%lu post=%lu CPU=%lu RSX=%lu ops=%lu JIT=%lu calls=%lu blocks=%u VMX=%u invalid=%u disabled=%u PCM=%u",
+                frame_total,frame_min,frame_max,post_time,ppu_ns/1000000,rsx_ns/1000000,
+                (L)initial.retired,(L)jit_ops,(L)jit_runs,jit_blocks,jit_vectors,jit_invalid,jit_failed,audio_nonzero);
+            frame_min=~0UL;frame_count=frame_max=frame_total=post_time=ppu_ns=rsx_ns=0;
+        }
+    }
+    last_frame=now;
+}

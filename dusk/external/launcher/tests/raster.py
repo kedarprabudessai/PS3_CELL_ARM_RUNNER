@@ -35,6 +35,10 @@ int main(void){
     rsx_px=0;
     rsx_tri_screen(&a,&b,&c,vram,0,1,1,4,0);
     assert(first_u==.25f && first_v==.25f);
+    blend_en=1;blend_s=0x307;blend_d=0;depth_en=0;
+    vram[1]=255;vram[2]=0;vram[3]=0;
+    rsx_tri_screen(&a,&b,&c,vram,0,1,1,4,1);
+    assert(vram[1]==0 && vram[2]==46 && vram[3]==23);
 }
 """
 with tempfile.TemporaryDirectory() as tmp:

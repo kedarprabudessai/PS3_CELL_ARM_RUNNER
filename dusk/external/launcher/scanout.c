@@ -23,6 +23,9 @@ WORD_OFFSET(vertices,2108953);
 WORD_OFFSET(texels,2280985);
 static Batch *batch;
 static int state;
+static void *resident_color;
+static float *resident_depth;
+void gpu_invalidate(void){resident_color=0;resident_depth=0;}
 static VkDevice dev;
 static VkQueue queue;
 static VkCommandBuffer cmd;
@@ -116,8 +119,8 @@ static int setup(const uint32_t *shader,unsigned length){
     vkCmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,pipeline);
     vkCmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,pl,0,1,&set,0,0);
     vkCmdDispatch(cmd,80,45,1);
-    VkMemoryBarrier barrier={VK_STRUCTURE_TYPE_MEMORY_BARRIER,0,VK_ACCESS_SHADER_WRITE_BIT,VK_ACCESS_HOST_READ_BIT};
-    vkCmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,VK_PIPELINE_STAGE_HOST_BIT,0,1,&barrier,0,0,0,0);
+    VkMemoryBarrier barrier={VK_STRUCTURE_TYPE_MEMORY_BARRIER,0,VK_ACCESS_SHADER_WRITE_BIT,VK_ACCESS_HOST_READ_BIT|VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_SHADER_WRITE_BIT};
+    vkCmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,VK_PIPELINE_STAGE_HOST_BIT|VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,0,1,&barrier,0,0,0,0);
     CHECK(vkEndCommandBuffer(cmd));
     LOG("Vulkan device %s",props.deviceName);
     return 1;
@@ -137,6 +140,7 @@ int gpu_scanout(const uint32_t *src,uint32_t *dst,int stride){
 
     if(!state)state=prepare()?1:-1;
     if(state<0)return 0;
+    gpu_invalidate();
     batch->mode=0;
     __builtin_memcpy(mapped,src,bytes);
     if(!dispatch()){state=-1;return 0;}
@@ -152,16 +156,21 @@ int gpu_draw(void *dst,float *z,const void *texture,const uint32_t *cfg,
     batch->mode=1;
     batch->width=cfg[0];batch->height=cfg[1];batch->pitch=cfg[2];
     batch->format=cfg[3];batch->linear=cfg[4];batch->lequal=cfg[5];batch->alpha=cfg[6];
-    __builtin_memcpy(batch->pixel,dst,bytes);
-    __builtin_memcpy(batch->depth,z,bytes);
+    static unsigned reused;
+    if(resident_color==dst&&resident_depth==z)reused++;
+    else{
+        __builtin_memcpy(batch->pixel,dst,bytes);
+        __builtin_memcpy(batch->depth,z,bytes);
+    }
     __builtin_memcpy(batch->texels,texture,cfg[7]);
     __builtin_memcpy(batch->vertices,verts,count*3*28);
     __builtin_memcpy(batch->offsets,offsets,sizeof(batch->offsets));
     __builtin_memcpy(batch->refs,refs,offsets[3600]*4);
     if(!dispatch()){state=-1;return 0;}
+    resident_color=dst;resident_depth=z;
     __builtin_memcpy(dst,batch->pixel,bytes);
     __builtin_memcpy(z,batch->depth,bytes);
     static unsigned calls;
-    if(++calls==1||calls%100==0)LOG("Textured batches %u, triangles %u, format %x",calls,count,cfg[3]);
+    if(++calls==1||calls%100==0)LOG("Textured batches %u, triangles %u, format %x reused %u",calls,count,cfg[3],reused);
     return 1;
 }

@@ -1,8 +1,16 @@
-# Cell ARM Lab for Android · 0.6.10
+# Cell ARM Lab for Android · 0.7.1
 
 ARM64 Android PS3 runtime and launcher. Imports local PowerPC64 ELFs, unencrypted developer SELFs, or ISO 9660 disc images alongside a prepared ELF, runs them on the project's PowerPC64 PPE/VMX interpreter and 256 MiB RSX 2D/3D software rasterizer, and includes a built-in PowerPC self-test.
 
 The gameplay report below comes from the reference project. See [integration checks](../../../DEVELOPMENT.md) for the scope of local testing.
+
+## 0.7.1 execution and display
+
+Install the signed update from the repository root with `adb install -r releases/Cell-ARM-Lab-0.7.1-arm64.apk`. The emulator stores a list of frequently used guest instruction addresses under the Android cache directory keyed by the guest identifier. Clearing this cache costs a warm start. It never requires root.
+
+The JIT covers a small set of integer and VMX operations. The interpreter handles all other instructions. Startup still skips some draws until the 3D threshold because the full-presentation trial stalled at the map. After that point the player presents completed guest frames. Late frames run immediately. The app has a nonblocking stereo audio path, but the tested game has been silent.
+
+Follow [execution validation](../../../DEVELOPMENT.md#071-arm64-execution-and-profiling) for the device test and counters. From the repository root, convert a single guest process log with `python3 tools/frame_report.py game.log > frames.csv`.
 
 ## 0.6.10 hybrid rendering
 
