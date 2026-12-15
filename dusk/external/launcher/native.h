@@ -57,28 +57,40 @@ JNIEXPORT jstring JNICALL Java_org_cellarmlab_player_Player_step(JNIEnv *env,jcl
         if(!accepted)accepted=self?load_self(n,0):ppe_load_entry(&image,mainmem,sizeof mainmem,file,n,0);
         if(!accepted)return message(env,"Cannot load this executable. Only supported big-endian PowerPC64 ELF and unencrypted developer SELF layouts can run.");
         launched=1;
+        rsx_coarse_3d=1;
         ok=probe();fault=last_fault;
     }else if(image.prx_size){
-        L t0=mono_ms();
-        static L next_draw_ms;
-        static int need_draw;
-        for(int round=0;round<32;round++){
-            rsx_skip_draw=!need_draw;
-            ok=run_ppu_threads(&initial,&fault);
-            if(ok==2&&flipped){
-                if(need_draw==1){
-                    L d_ms=mono_ms()-t0;
-                    next_draw_ms=mono_ms()+(d_ms>30?d_ms*2:60);
-                    need_draw=0;
-                    break;
-                }
-                flipped=0;ok=3;
-                if(need_draw==2){need_draw=1;continue;}
-                if(mono_ms()>=next_draw_ms){need_draw=2;continue;}
-            }else if(ok!=3)break;
-            if(mono_ms()-t0>=45)break;
+        static int seen_3d;
+        if(!seen_3d&&rsx_3d_tris>100)seen_3d=1;
+        if(seen_3d){
+            rsx_skip_draw=0;
+            L t0=mono_ms();
+            for(int round=0;round<8;round++){
+                ok=run_ppu_threads(&initial,&fault);
+                if(ok!=3||mono_ms()-t0>=30)break;
+            }
+        }else{
+            L t0=mono_ms();
+            static L next_draw_ms;
+            static int need_draw;
+            for(int round=0;round<32;round++){
+                rsx_skip_draw=!need_draw;
+                ok=run_ppu_threads(&initial,&fault);
+                if(ok==2&&flipped){
+                    if(need_draw==1){
+                        L d_ms=mono_ms()-t0;
+                        next_draw_ms=mono_ms()+(d_ms>30?d_ms*2:60);
+                        need_draw=0;
+                        break;
+                    }
+                    flipped=0;ok=3;
+                    if(need_draw==2){need_draw=1;continue;}
+                    if(mono_ms()>=next_draw_ms){need_draw=2;continue;}
+                }else if(ok!=3)break;
+                if(mono_ms()-t0>=45)break;
+            }
+            rsx_skip_draw=0;
         }
-        rsx_skip_draw=0;
     }else ok=ppe_resume(&image,0,0,startup_call,&fault,&initial);
     if(ok==3)return 0;
     if(ok!=2||!flipped)return result(env,ok,fault);
@@ -87,10 +99,10 @@ JNIEXPORT jstring JNICALL Java_org_cellarmlab_player_Player_step(JNIEnv *env,jcl
     if(ANativeWindow_lock(window,&buf,0))return message(env,"Cannot lock the display surface.");
     int valid=buf.width==1280&&buf.height==720&&buf.stride>=1280&&buf.format==1;
     if(valid){
-        B *src=vram+display[flipped-1];
+        const U *s=(const U*)(vram+display[flipped-1]);
         for(int y=0;y<720;y++){
             U *dst=(U*)(buf.bits+4*y*buf.stride);
-            for(int x=0;x<1280;x++,src+=4)dst[x]=(U)src[1]|((U)src[2]<<8)|((U)src[3]<<16)|0xff000000u;
+            for(int x=0;x<1280;x++,s++)dst[x]=(*s>>8)|0xff000000u;
         }
     }
     flipped=0;

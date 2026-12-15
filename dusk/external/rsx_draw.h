@@ -1,5 +1,5 @@
 // Software RSX 2D/3D textured triangle rasterizer for CELL-ARM-Lab.
-static U surf_fmt,blend_en,blend_s,blend_d,depth_en,idx_off,idx_dma,rsx_draws,rsx_tris,rsx_px,rsx_skip_draw,rsx_idx_draws;
+static U surf_fmt,blend_en,blend_s,blend_d,depth_en,idx_off,idx_dma,rsx_draws,rsx_tris,rsx_3d_tris,rsx_px,rsx_skip_draw,rsx_coarse_3d,rsx_idx_draws;
 static U surf_w=1280,surf_h=720;
 static float vp_ox=640.f,vp_oy=360.f,vp_sx=640.f,vp_sy=-360.f;
 static float zbuf[1280*720];
@@ -7,8 +7,8 @@ static U vp_load,vp_cload,vp_log_done;
 static float vp_const[468][4];
 static U vp_prog[512][4];
 static U voff[16],vfmt[16];
-static const B *dxt_cache_blk;
-static U dxt_cache_fmt;
+static const B *dxt_cache_blk,*dxt_cache_tp;
+static U dxt_cache_fmt,dxt_cache_bx=~0u,dxt_cache_by=~0u;
 static B dxt_cache_px[16][4];
 static U rsx_morton(U x,U y,U w,U h){
     if(w==h&&(w&(w-1))==0){
@@ -70,8 +70,8 @@ static B *rsx_tex_base(U i,U bytes){
     return (tex_off[i]<=VRAM_SIZE&&bytes<=VRAM_SIZE-tex_off[i])?vram+tex_off[i]:0;
 }
 static void rsx_sample(const B *tp,U fmt,U w,U h,U pitch,float u,float v,B *argb){
-    if(u<0.f||u>=1.f)u-=__builtin_floorf(u);
-    if(v<0.f||v>=1.f)v-=__builtin_floorf(v);
+    if(u<0.f||u>=1.f){int ui=(int)u;u-=ui;if(u<0.f)u+=1.f;}
+    if(v<0.f||v>=1.f){int vi=(int)v;v-=vi;if(v<0.f)v+=1.f;}
     U px=(U)(u*(float)w);if(px>=w)px=w-1;
     U py=(U)(v*(float)h);if(py>=h)py=h-1;
     U base_fmt=(fmt>>8)&0x9f,lin=(fmt>>5)&1;
@@ -82,13 +82,16 @@ static void rsx_sample(const B *tp,U fmt,U w,U h,U pitch,float u,float v,B *argb
         U off=lin?(py*(pitch?pitch:w)+px):rsx_morton(px,py,w,h);
         argb[0]=tp[off];argb[1]=255;argb[2]=255;argb[3]=255;
     }else if(base_fmt==0x86||base_fmt==0x87||base_fmt==0x88){
-        U bsz=base_fmt==0x86?8:16,bw=(w+3)>>2,bh=(h+3)>>2;
         U bx=px>>2,by=py>>2,lx=px&3,ly=py&3;
-        U boff=lin?(by*(pitch?pitch:bw*bsz)+bx*bsz):(rsx_morton(bx,by,bw,bh)*bsz);
-        const B *blk=tp+boff;
-        if(blk!=dxt_cache_blk||base_fmt!=dxt_cache_fmt){
-            rsx_dxt_decode_block(blk,base_fmt);
-            dxt_cache_blk=blk;dxt_cache_fmt=base_fmt;
+        if(tp!=dxt_cache_tp||bx!=dxt_cache_bx||by!=dxt_cache_by||base_fmt!=dxt_cache_fmt){
+            U bsz=base_fmt==0x86?8:16,bw=(w+3)>>2,bh=(h+3)>>2;
+            U boff=lin?(by*(pitch?pitch:bw*bsz)+bx*bsz):(rsx_morton(bx,by,bw,bh)*bsz);
+            const B *blk=tp+boff;
+            if(blk!=dxt_cache_blk||base_fmt!=dxt_cache_fmt){
+                rsx_dxt_decode_block(blk,base_fmt);
+                dxt_cache_blk=blk;dxt_cache_fmt=base_fmt;
+            }
+            dxt_cache_tp=tp;dxt_cache_bx=bx;dxt_cache_by=by;
         }
         __builtin_memcpy(argb,dxt_cache_px[(ly<<2)|lx],4);
     }else{argb[0]=255;argb[1]=255;argb[2]=255;argb[3]=255;}
@@ -182,12 +185,25 @@ static void rsx_tri_screen(const RsxVert *v0,const RsxVert *v1,const RsxVert *v2
     float u_row=w0_row*v0->u+w1_row*v1->u+w2_row*v2->u;
     float v_row=w0_row*v0->v+w1_row*v1->v+w2_row*v2->v;
     float z_row=w0_row*v0->z+w1_row*v1->z+w2_row*v2->z;
-    for(int y=miny;y<maxy;y++,w0_row+=dw0_dy,w1_row+=dw1_dy,u_row+=du_dy,v_row+=dv_dy,z_row+=dz_dy){
+    float dw2_dx=-dw0_dx-dw1_dx;
+    int step=(is3d&&rsx_coarse_3d)?2:1;
+    float fstep=(float)step,du_s=du_dx*fstep,dv_s=dv_dx*fstep,dz_s=dz_dx*fstep;
+    for(int y=miny;y<maxy;y+=step,w0_row+=dw0_dy*fstep,w1_row+=dw1_dy*fstep,u_row+=du_dy*fstep,v_row+=dv_dy*fstep,z_row+=dz_dy*fstep){
+        float w_a[3]={w0_row,w1_row,1.0f-w0_row-w1_row},d_a[3]={dw0_dx,dw1_dx,dw2_dx};
+        int ts=0,te=maxx-minx,ok_s=1;
+        for(int k=0;k<3;k++){
+            float d=d_a[k],w=w_a[k];
+            if(d>1e-7f){float v=(-1e-4f-w)/d;int ti=(int)v;if((float)ti<v)ti++;if(ti>ts)ts=ti;}
+            else if(d<-1e-7f){float v=(-1e-4f-w)/d;int ti=(int)v;if((float)ti>v)ti--;if(ti+1<te)te=ti+1;}
+            else if(w<-1e-4f){ok_s=0;break;}
+        }
+        if(!ok_s||ts>=te)continue;
+        int xs=minx+ts,xe=minx+te;
+        float dx=(float)ts;
         B *row=vram+surf_off+y*pitch;
         float *zrow=zbuf+y*1280;
-        float w0=w0_row,w1=w1_row,tu=u_row,tv=v_row,pz=z_row;
-        for(int x=minx;x<maxx;x++,w0+=dw0_dx,w1+=dw1_dx,tu+=du_dx,tv+=dv_dx,pz+=dz_dx){
-            if(w0<-1e-4f||w1<-1e-4f||(1.0f-w0-w1)<-1e-4f)continue;
+        float tu=u_row+dx*du_dx,tv=v_row+dx*dv_dx,pz=z_row+dx*dz_dx;
+        for(int x=xs;x<xe;x+=step,tu+=du_s,tv+=dv_s,pz+=dz_s){
             if(depth_en&&is3d&&pz>=zrow[x])continue;
             B tc[4]={255,255,255,255};
             if(tp)rsx_sample(tp,tfmt,tw,th,tpitch,tu,tv,tc);
@@ -219,6 +235,15 @@ static void rsx_tri_screen(const RsxVert *v0,const RsxVert *v1,const RsxVert *v2
                 dst[2]=(B)((tc[2]*a1+dst[2]*ia1)>>8);
                 dst[3]=(B)((tc[3]*a1+dst[3]*ia1)>>8);
             }
+            if(step==2){
+                U px4=*(U*)dst;
+                if(x+1<xe)((U*)dst)[1]=px4;
+                if(y+1<maxy){
+                    U *dst2=(U*)(dst+pitch);
+                    dst2[0]=px4;
+                    if(x+1<xe)dst2[1]=px4;
+                }
+            }
         }
     }
 }
@@ -237,6 +262,7 @@ static RsxVert rsx_lerp(const RsxVert *a,const RsxVert *b,float t){
 static void rsx_tri(const RsxVert *v0,const RsxVert *v1,const RsxVert *v2,
                     const B *tp,U tfmt,U tw,U th,U tpitch,int is3d){
     if(!is3d){rsx_tri_screen(v0,v1,v2,tp,tfmt,tw,th,tpitch,0);return;}
+    rsx_3d_tris++;
     if(rsx_skip_draw){rsx_tris++;return;}
     const RsxVert *in[3]={v0,v1,v2};
     RsxVert poly[4];int n=0;
@@ -265,10 +291,15 @@ static U rsx_vidx(U pos,int indexed){
 }
 static void rsx_draw(U first,U count,int indexed){
     if(count<3||count>4096)return;
-    if(rsx_skip_draw){rsx_tris++;return;}
+    int is3d=(vp_const[2][3]<-0.5f&&vfmt[0]!=0x1c32&&surf_off!=display[0]&&surf_off!=display[1]);
+    if(rsx_skip_draw){rsx_tris++;if(is3d)rsx_3d_tris++;return;}
     if(indexed)rsx_idx_draws++;else rsx_draws++;
     U tw=tex_wh[0]>>16,th=tex_wh[0]&0xffff,tfmt=tex_fmt[0],tpitch=tex_pitch[0];
     U base_fmt=(tfmt>>8)&0x9f;
+    if(tex_off[0]==0xdc8000&&(surf_off==display[0]||surf_off==display[1])&&!blend_en&&surf_off<=VRAM_SIZE-5120*720&&count==4&&tw==1280&&th==720&&base_fmt==0x85){
+        __builtin_memcpy(vram+surf_off,vram+0xdc8000,5120*720);
+        return;
+    }
     U tbytes=0;
     if(tw&&th&&tw<=2048&&th<=2048){
         if(base_fmt==0x85)tbytes=th*(tpitch?tpitch:tw*4);
@@ -277,7 +308,6 @@ static void rsx_draw(U first,U count,int indexed){
         else if(base_fmt==0x87||base_fmt==0x88)tbytes=((th+3)>>2)*(tpitch?tpitch:((tw+3)>>2)*16);
     }
     const B *tp=tbytes?rsx_tex_base(0,tbytes):0;
-    int is3d=(vp_const[2][3]<-0.5f&&vfmt[0]!=0x1c32&&surf_off!=display[0]&&surf_off!=display[1]);
     RsxVert v0,v1,v2;
     if(prim_mode==5){
         for(U i=0;i+2<count;i+=3){
