@@ -107,9 +107,14 @@ static int translate_op(Emitter *e,uint32_t w){
     case 0x378:ins=0xaa000000;break;
     case 0x278:ins=0xca000000;break;
     case 0x1d2:ins=0x9b007c00;break;
+    case 0x0e9:ins=0x9b007c00;break; // mulld
+    case 0x018:ins=0x1ac02000;break; // slw -> lsl wD, wA, wB
+    case 0x218:ins=0x1ac02400;break; // srw -> lsr wD, wA, wB
+    case 0x01b:ins=0x9ac02000;break; // sld -> lsl xD, xA, xB
+    case 0x21b:ins=0x9ac02400;break; // srd -> lsr xD, xA, xB
     default:return 0;
     }
-    int logic=xo==0x038||xo==0x378||xo==0x278;
+    int logic=xo==0x038||xo==0x378||xo==0x278||xo==0x018||xo==0x218||xo==0x01b||xo==0x21b;
     l=host_reg(e,logic?t:a,0);rhs=host_reg(e,b,0);d=host_reg(e,logic?a:t,1);
     if(xo==0x050){unsigned tmp=l;l=rhs;rhs=tmp;}
     emit(e,ins|(rhs<<16)|(l<<5)|d);
@@ -126,7 +131,7 @@ static unsigned jit_compile(JitSlot *slot,const uint8_t *src,unsigned available)
         if(!translate_op(&e,word))break;
         vectors+=(word>>26)==4;
     }
-    if(n<3||jit_failed)return 0;
+    if(n<2||jit_failed)return 0;
     for(unsigned i=0;i<32;i++)if(e.dirty&(1u<<i))emit(&e,0xf9000000|(i<<10)|e.reg[i]);
     emit(&e,0xd65f03c0); // ret
     unsigned len=e.size*4;
@@ -157,7 +162,7 @@ static unsigned jit_try(const uint8_t *src,uint32_t guest_pc,uint64_t remaining,
         s->guest_pc=guest_pc;s->uses=0;s->n=0;
     }
     if(!s->fn){
-        if(s->uses>=32||++s->uses<32)return 0;
+        if(s->uses>=8||++s->uses<8)return 0;
         if(!jit_compile(s,src,remaining>JIT_MAX?JIT_MAX:(unsigned)remaining))return 0;
     }
     if(s->n>budget||s->n>remaining)return 0;

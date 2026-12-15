@@ -404,7 +404,7 @@ static void rsx_tri_screen(const RsxVert *v0,const RsxVert *v1,const RsxVert *v2
                     U factors[10]={0,255,tc[k],255-tc[k],a,255-a,dest[0],255-dest[0],dest[k],255-dest[k]};
                     U src_factor=factors[blend_s<2?blend_s:blend_s-0x300+2];
                     U dst_factor=factors[blend_d<2?blend_d:blend_d-0x300+2];
-                    U value=(tc[k]*src_factor+dest[k]*dst_factor+127)/255;
+                    U value=((tc[k]*src_factor+dest[k]*dst_factor+127)*257u)>>16;
                     dest[k]=value>255?255:(B)value;
                 }
                 if(depth_en&&depth_write)zrow[x]=pz;
