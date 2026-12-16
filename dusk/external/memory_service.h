@@ -90,6 +90,9 @@ static int mapper_call(L *g,U nid){
         objects[id]=at;
         for(U j=0;j<blocks[id];j++)occupied[first+j]=1;
         image.extra=vm_access;
+#ifdef CELL_PPE_JIT
+        jit_fast.vm_back=backing;jit_fast.vm_occ=occupied;
+#endif
     }
     g[3]=0;return 0;
 }

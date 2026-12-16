@@ -19,6 +19,10 @@ static B *graphics_access(L at,U n){
     return vm_access(at,n);
 }
 static U surf_off,surf_pitch,clear_val,prim_mode,tex_off[3],tex_fmt[3],tex_wh[3],tex_pitch[3];
+#ifdef LIBRARY_APP
+#include "launcher/gpu_gles.h"
+static U vp_dirty_lo=468,vp_dirty_hi;
+#endif
 #include "rsx_draw.h"
 #include "rsx_ranges.h"
 static B *rsx_tex_ptr(U i,U bytes){
@@ -35,6 +39,10 @@ static void rsx_yuv_blit(void){
     U yp=tex_pitch[0]?tex_pitch[0]:640,up=tex_pitch[1]?tex_pitch[1]:320,vp=tex_pitch[2]?tex_pitch[2]:320;
     B *Y=rsx_tex_ptr(0,yp*480),*U_p=rsx_tex_ptr(1,up*240),*V_p=rsx_tex_ptr(2,vp*240),*dst=vram+surf_off;
     if(!Y||!U_p||!V_p)return;
+#ifdef LIBRARY_APP
+    gpu_gles_yuv_blit(vram,VRAM_SIZE,surf_off,Y,yp,U_p,up,V_p,vp);
+    return;
+#endif
     for(int y=0;y<720;y++){
         int sy=(y*480)/720,cy=sy>>1;
         B *yr=Y+sy*yp,*ur=U_p+cy*up,*vr=V_p+cy*vp,*dr=dst+y*5120;
@@ -50,10 +58,6 @@ static void rsx_yuv_blit(void){
     }
 }
 static int labels(void){
-#ifdef LIBRARY_APP
-    // Guest code may have written VRAM between command streams.
-    gpu_invalidate();
-#endif
     U end=get(mainmem+CTRL),at=get(mainmem+CTRL+4),target=4096,ret[8],sp=0;
     if(!end)return 1;
     if(!at)at=end>=io_len?(end&~(U)(BLOCK-1)):4096;
@@ -70,7 +74,7 @@ static int labels(void){
         U n=(h>>18)&2047,m=h&0xffff;
         if((h&0x90030003)||!n)return 0;
         B *dp=ppe_data(&image,ea,4+4*n);if(!dp)return 0;
-        if((m<=0x318&&m+4*n>0x304)||(m<=0xa74&&m+4*n>0xa6c)){
+        if((m<=0x328&&m+4*n>0x300)||(m<=0xa74&&m+4*n>0xa6c)||m==0x08e4||m==0x1d60){
             for(U k=0;k<n;k++)rsx_state(m+((h&0x40000000)?0:4*k),get(dp+4+4*k));
         }
         if(n==1&&(m==0x1d6c||m==0x0064)){
@@ -93,15 +97,16 @@ static int labels(void){
         }else if(m==0x1d90&&n>=1){
             clear_val=get(dp+4);
         }else if(m==0x1d94&&n>=1){
-#ifdef LIBRARY_APP
-            gpu_invalidate();
-#endif
             U cm=get(dp+4);
+#ifdef LIBRARY_APP
+            gpu_gles_clear(vram,VRAM_SIZE,surf_off,surf_w,surf_h,surf_pitch,cm,clear_val);
+#else
             if((cm&0xf0)&&surf_off<=VRAM_SIZE-5120*720){
                 U c=__builtin_bswap32(clear_val),p=surf_pitch?surf_pitch:5120;
                 for(U y=0;y<surf_h;y++)for(U x=0;x<surf_w;x++)__builtin_memcpy(vram+surf_off+y*p+4*x,&c,4);
             }
             if(cm&3)for(U i=0;i<1280*720;i++)zbuf[i]=1.0f;
+#endif
         }else if(m>=0x1a00&&m<=0x1a58){
             U ti=(m-0x1a00)>>5,tm=(m-0x1a00)&31;
             if(ti<3){
@@ -122,16 +127,35 @@ static int labels(void){
         }else if(m>=0x0b80&&m<0x0c00&&n>=4){
             for(U k=0;k+3<n&&vp_load<512;k+=4,vp_load++)
                 for(U w=0;w<4;w++)vp_prog[vp_load][w]=get(dp+4+4*(k+w));
+            vp_gen++;
         }else if(m==0x1ea0&&n>=1){
             vp_start=get(dp+4)&511;
         }else if(m==0x1efc&&n>=5){
             vp_cload=get(dp+4)%468;
+            U sc=vp_cload;
             for(U k=1;k+3<n&&vp_cload<468;k+=4,vp_cload++)
                 for(U w=0;w<4;w++){U u=get(dp+4+4*(k+w));__builtin_memcpy(&vp_const[vp_cload][w],&u,4);}
+#ifdef LIBRARY_APP
+            if(vp_cload>sc){
+                if(sc<vp_dirty_lo)vp_dirty_lo=sc;
+                if(vp_cload-1>vp_dirty_hi)vp_dirty_hi=vp_cload-1;
+            }
+#endif
         }else if(m==0x0a20&&n>=8){
-            U u0=get(dp+4),u1=get(dp+8),u4=get(dp+20),u5=get(dp+24);
+            U u0=get(dp+4),u1=get(dp+8),u2=get(dp+12),u4=get(dp+20),u5=get(dp+24),u6=get(dp+28);
             __builtin_memcpy(&vp_ox,&u0,4);__builtin_memcpy(&vp_oy,&u1,4);
             __builtin_memcpy(&vp_sx,&u4,4);__builtin_memcpy(&vp_sy,&u5,4);
+#ifdef LIBRARY_APP
+            {
+                static int zlog;
+                if(!zlog++){
+                    float oz,sz;
+                    __builtin_memcpy(&oz,&u2,4);__builtin_memcpy(&sz,&u6,4);
+                    extern int __android_log_print(int,const char*,const char*,...);
+                    __android_log_print(4,"CellGPU","Viewport Z: oz=%g sz=%g ox=%g sx=%g oy=%g sy=%g",oz,sz,vp_ox,vp_sx,vp_oy,vp_sy);
+                }
+            }
+#endif
         }else if(m==0x181c&&n>=1){
             idx_off=get(dp+4);if(n>=2)idx_dma=get(dp+8);
         }else if(m==0x1820&&n>=1){
@@ -143,9 +167,6 @@ static int labels(void){
         }else if(m==0x1814&&n>=1){
             if(prim_mode==6&&(tex_fmt[0]&0xff00)==0xa100&&
                tex_wh[0]==0x028001e0&&tex_wh[1]==0x014000f0&&tex_wh[2]==0x014000f0){
-#ifdef LIBRARY_APP
-                gpu_invalidate();
-#endif
                 rsx_yuv_blit();
             }else{
                 rsx_ranges(dp+4,n,0);
@@ -174,6 +195,9 @@ static int gcm(L *g,U nid){
         }else if(d<heap_start*PAGE||d>BRIDGE||c>BRIDGE-d)return -1;
         io=d;io_len=c;cmd_len=b;next_io_off=c;
         image.extra=graphics_access;
+#ifdef CELL_PPE_JIT
+        jit_fast.vram=vram;
+#endif
         put(mainmem+CTX,io+4096);put(mainmem+CTX+4,io+cmd_len-4);
         put(mainmem+CTX+8,io+4096);put(mainmem+CTX+12,gcm_cb_opd);
         put(mainmem+a,CTX);break;

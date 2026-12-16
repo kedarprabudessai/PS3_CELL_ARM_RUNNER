@@ -4,7 +4,7 @@ static U surf_fmt,blend_en,blend_s,blend_d,depth_en,idx_off,idx_dma,rsx_draws,rs
 static U surf_w=1280,surf_h=720;
 static float vp_ox=640.f,vp_oy=360.f,vp_sx=640.f,vp_sy=-360.f;
 static float zbuf[1280*720];
-static U vp_load,vp_cload,vp_start,vp_log_done;
+static U vp_load,vp_cload,vp_start,vp_log_done,vp_gen=1;
 static float vp_const[468][4];
 static U vp_prog[512][4];
 static U voff[16],vfmt[16];
@@ -317,6 +317,8 @@ static int rsx_read_vert(U idx,RsxVert *out,int is3d){
     return 1;
 }
 #ifdef LIBRARY_APP
+#endif
+#if defined(LIBRARY_APP) && defined(USE_VK_BATCH)
 #include "rsx_batch.h"
 extern void gpu_invalidate(void);
 extern void gpu_sync(void);
@@ -326,7 +328,7 @@ static void rsx_tri_screen(const RsxVert *v0,const RsxVert *v1,const RsxVert *v2
     if(surf_off>VRAM_SIZE-5120*720)return;
     rsx_tris++;
     if(rsx_skip_draw)return;
-#ifdef LIBRARY_APP
+#if defined(LIBRARY_APP) && defined(USE_VK_BATCH)
     gpu_sync();
 #endif
     float x0=v0->x,y0=v0->y,x1=v1->x,y1=v1->y,x2=v2->x,y2=v2->y;
@@ -339,7 +341,7 @@ static void rsx_tri_screen(const RsxVert *v0,const RsxVert *v1,const RsxVert *v2
     int maxy=(int)(y0>y1?(y0>y2?y0:y2):(y1>y2?y1:y2))+1;
     if(minx<0)minx=0;if(miny<0)miny=0;if(maxx>(int)surf_w)maxx=(int)surf_w;if(maxy>(int)surf_h)maxy=(int)surf_h;
     if(minx>=maxx||miny>=maxy)return;
-#ifdef LIBRARY_APP
+#if defined(LIBRARY_APP) && defined(USE_VK_BATCH)
     if(gathering){
         U i=projected_count++;
         projected[i][0]=*v0;projected[i][1]=*v1;projected[i][2]=*v2;
@@ -348,7 +350,7 @@ static void rsx_tri_screen(const RsxVert *v0,const RsxVert *v1,const RsxVert *v2
         return;
     }
 #endif
-#ifdef LIBRARY_APP
+#if defined(LIBRARY_APP) && defined(USE_VK_BATCH)
     gpu_invalidate();
 #endif
     U pitch=surf_pitch?surf_pitch:5120;
@@ -496,6 +498,16 @@ static U rsx_vidx(U pos,int indexed){
     else if(idx_off+pos*sz<=VRAM_SIZE-sz)p=vram+idx_off+pos*sz;
     return p?(is16?half(p):get(p)):0;
 }
+#ifdef LIBRARY_APP
+static uint8_t *rsx_io_ptr(uint32_t off,uint32_t bytes){
+    L ea=io_to_ea(off);
+    if(!ea&&ea_maps&&off>=ea_map[ea_maps-1].off)
+        ea=ea_map[ea_maps-1].ea+(off-ea_map[ea_maps-1].off);
+    return ea?ppe_data(&image,ea,bytes):0;
+}
+static uint8_t *rsx_vptr_wrap(uint32_t attr,uint32_t idx){return rsx_vptr(attr,idx);}
+static uint32_t rsx_vidx_wrap(uint32_t pos,int indexed){return rsx_vidx(pos,indexed);}
+#endif
 static void rsx_draw_impl(U first,U count,int indexed){
     if(count<3||count>2047*256)return;
     int is3d=(vp_const[2][3]<-0.5f&&vfmt[0]!=0x1c32&&surf_off!=display[0]&&surf_off!=display[1]);
@@ -517,9 +529,10 @@ static void rsx_draw_impl(U first,U count,int indexed){
     U base_fmt=(tfmt>>8)&0x9f;
     if(tex_off[0]==0xdc8000&&(surf_off==display[0]||surf_off==display[1])&&!blend_en&&surf_off<=VRAM_SIZE-5120*720&&count==4&&tw==1280&&th==720&&base_fmt==0x85){
 #ifdef LIBRARY_APP
-        gpu_invalidate();
-#endif
+        gpu_gles_blit(vram,VRAM_SIZE,surf_off,0xdc8000u,1280,720);
+#else
         __builtin_memcpy(vram+surf_off,vram+0xdc8000,5120*720);
+#endif
         return;
     }
     // The legacy screen-space path uses linear 2D atlases. Keep its addressing
@@ -531,12 +544,41 @@ static void rsx_draw_impl(U first,U count,int indexed){
         tfmt|=1u<<13;tpitch=0;
     }
     U tbytes=rsx_texture_span(tfmt,tw,th,tpitch);
-    dxt_begin();
     const B *tp=tbytes?rsx_tex_base(0,tbytes):0;
+#ifdef LIBRARY_APP
+    U tw1=tex_wh[1]>>16,th1=tex_wh[1]&0xffff,tfmt1=tex_fmt[1],tpitch1=tex_pitch[1],bf1=(tfmt1>>8)&0x9f;
+    if(!is3d&&((tfmt1>>4)&15)==2)tfmt1|=1u<<13;
+    if(bf1>=0x86&&bf1<=0x88&&!(tfmt1&(1u<<13))){tfmt1|=1u<<13;tpitch1=0;}
+    U t1bytes=rsx_texture_span(tfmt1,tw1,th1,tpitch1);
+    const B *tp1=t1bytes?rsx_tex_base(1,t1bytes):0;
+    const B *fpp=0;U fp_bytes=0,fp_loc=fp_addr&3u,foff=fp_addr&~3u;
+    if(fp_loc==1&&foff<VRAM_SIZE){fp_bytes=VRAM_SIZE-foff;if(fp_bytes>1024)fp_bytes=1024;fpp=vram+foff;}
+    else if(fp_loc==2){fp_bytes=512;fpp=rsx_io_ptr(foff,fp_bytes);}
+    rsx_tris+=count/3;
+    if(is3d)rsx_3d_tris+=count/3;
+    GpuGlesDraw gd={
+        surf_off,surf_pitch,surf_w,surf_h,
+        prim_mode,first,count,indexed,is3d,
+        idx_off,idx_dma,
+        tex_off[0],tfmt,tex_wh[0],tpitch,tp,tbytes,
+        voff,vfmt,&vp_prog[0][0],vp_start,vp_gen,&vp_const[0][0],&vp_dirty_lo,&vp_dirty_hi,
+        display[0],display[1],
+        alpha_en,alpha_func,alpha_ref,
+        blend_en,blend_s,blend_d,
+        depth_en,depth_func,depth_write,
+        vram,VRAM_SIZE,rsx_io_ptr,rsx_vptr_wrap,rsx_vidx_wrap,
+        fpp,fp_addr,fp_bytes,
+        blend_sa,blend_da,blend_eq,color_mask,
+        tex_off[1],tfmt1,tex_wh[1],tpitch1,tp1,t1bytes
+    };
+    gpu_gles_draw(&gd);
+    return;
+#endif
+    dxt_begin();
     if(!++draw_epoch){
         __builtin_memset(post_transform,0,sizeof(post_transform));draw_epoch=1;
     }
-#ifdef LIBRARY_APP
+#if defined(LIBRARY_APP) && defined(USE_VK_BATCH)
     projected_count=0;
     // Clipping can produce at most two triangles per strip vertex.
     gathering=is3d&&count<=4096&&(prim_mode==5||prim_mode==6)&&tp&&
@@ -575,7 +617,7 @@ static void rsx_draw_impl(U first,U count,int indexed){
             }
         }
     }
-#ifdef LIBRARY_APP
+#if defined(LIBRARY_APP) && defined(USE_VK_BATCH)
     if(gathering){
         gathering=0;
         if(!submit_batch(tp,tfmt,tw,th,tpitch,tbytes)){

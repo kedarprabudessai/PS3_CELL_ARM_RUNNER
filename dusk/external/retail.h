@@ -7,6 +7,9 @@
 enum { MAX_IMPORTS=1024, TLS_BASE=BRIDGE+0x10000, ARGS=BRIDGE+0x30000 };
 static struct { B name[64]; U nid; } imports[MAX_IMPORTS];
 static U functions;
+#ifdef LIBRARY_APP
+static U sc_hist[2048];
+#endif
 static int retail_imports(void){
     if(image.count>=PPE_MAX_LOADS||image.prx_size<40||!mapped(image.prx,image.prx_size,4))return 0;
     B *param=mainmem+image.prx;
@@ -122,6 +125,9 @@ static int audio_call(L *g,U nid){
     return -1;
 }
 static int startup_call(L *g){
+#ifdef LIBRARY_APP
+    {L k0=g[11];U si=(k0<0x6000)?((U)k0&1023u):(1024u+(((U)(k0-0x6000))&1023u));sc_hist[si]++;}
+#endif
     L k=g[11]-0x6000;
     if(k>=functions){
         if(g[11]==44){

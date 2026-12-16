@@ -6,8 +6,17 @@
 #include "ppe_blit.h"
 #endif
 
-#if defined(LIBRARY_APP) && defined(__aarch64__)
+#if (defined(LIBRARY_APP) || defined(CELL_PPE_JIT)) && defined(__aarch64__)
 #include "ppe_jit.h"
+#ifdef LIBRARY_APP
+static uint32_t jit_miss_w[8], jit_miss_c[8];
+static void jit_miss_record(uint32_t w) {
+    uint32_t key = (w >> 26) == 31 || (w >> 26) == 4 || (w >> 26) == 63 || (w >> 26) == 59 ? (w & 0xfc0007ffu) : (w & 0xfc000000u);
+    for (int i = 0; i < 8; i++) {
+        if (jit_miss_w[i] == key || !jit_miss_w[i]) { jit_miss_w[i] = key; jit_miss_c[i]++; break; }
+    }
+}
+#endif
 #endif
 // Small, bounded interpreter for the direct-entry test ABI. BLR returns
 // to the host. Data accesses use the flat guest RAM, including scratch space.
@@ -53,14 +62,33 @@ static int ppe_resume_slice(const PpeImage *im, uint64_t arg, void (*svc)(uint64
         }
         uint32_t w=be32(im->memory+ip);
 #ifdef CELL_PPE_JIT
-        if(ctx&&im->prx_size&&ip<=0xffffffffu&&!(ip&15)&&
-           (w>>26)<32&&((0xcf20c090u>>(w>>26))&1u)){
-            unsigned count=jit_try(im->memory+ip,ip,(high-ip+3)/4,limit-step,g,ctx->vr);
-            if(count){
-                ip+=4*count;step+=count-1;ctx->retired+=count;
-                if(fault)*fault=ip-4;
-                continue;
+        if(ctx&&ip<=0xffffffffu){
+            JitEnv env={
+                g,fp,ctx->vr,cr,*ca,eq,lr,ctr,
+                (uint32_t)reserve_valid,0,
+                im->memory,im->capacity,jit_fast.vm_back,jit_fast.vm_occ,jit_fast.vram,
+                im->extra,low,high,ip,(uint64_t)(limit-step),0,0,0,0,reserve_addr
+            };
+            int jrc=jit_exec(im->memory+ip,(uint32_t)ip,(high-ip+3)/4,&env);
+            if(jrc){
+                uint64_t done=(uint64_t)(limit-step)-env.remaining;
+                ip=env.jit_pc;*ca=env.ca;eq=env.eq;lr=env.lr;ctr=env.ctr;
+                reserve_valid=(int)env.reserve_valid;reserve_addr=env.reserve_addr;
+                ctx->retired+=done;
+                if(jrc==2){
+                    __builtin_memcpy(ctx->regs,g,sizeof g);
+                    ctx->ip=ip;ctx->lr=lr;ctx->ctr=ctr;ctx->eq=eq;
+                    return 1;
+                }
+                if(done){
+                    step+=(unsigned)done-1;
+                    if(fault)*fault=ip>=4?ip-4:0;
+                    continue;
+                }
             }
+#ifdef LIBRARY_APP
+            if(!jit_can_translate(w))jit_miss_record(w);
+#endif
         }
 #endif
 #ifdef HOMEBREW_HIGH
@@ -641,7 +669,10 @@ static int ppe_resume_slice(const PpeImage *im, uint64_t arg, void (*svc)(uint64
                 int bit=a==2?eq:!!(cr[a>>2]&(8>>(a&3)));
                 if(bit!=(t==12))break;
             }
-            if(lr==~(uint64_t)0)return 1;
+            if(lr==~(uint64_t)0){
+                if(ctx){__builtin_memcpy(ctx->regs,g,sizeof g);ctx->ip=ip;ctx->lr=lr;ctx->ctr=ctr;ctx->eq=eq;}
+                return 1;
+            }
             ip=lr&~(uint64_t)3;
             break;
         default: return 0;
