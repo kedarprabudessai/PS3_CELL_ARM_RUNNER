@@ -32,4 +32,25 @@ A live DXT1 game draw reached Adreno 509 through Vulkan. The shader covers a sub
 5. Diagnose the map stall with startup skipping disabled. Measure frame times and audio ring activity before attempting audio synchronization.
 6. Trace the remaining stretched officer geometry, bright sky and vehicle materials. Compare identical poses across CPU and Vulkan paths.
 
+## 0.8.0 work in progress
+
+The branch `v0.8.0-gles-jit` replaces the per-instruction JIT entry with a
+multi-block recompiler that also covers guest loads and stores, CR writes,
+relative and indirect branches, single-precision FP and a wider VMX subset.
+`jit_can_translate()` records the opcode words it rejects (`CellPerf`
+`Miss0..3`) so coverage work can follow the guest instead of guessing.
+
+Draws are no longer rasterized on the CPU. `launcher/gpu_gles.c` translates
+NV40 vertex programs into GLSL ES, caches 16 FBOs keyed by VRAM offset with a
+CPU-hash check, decodes DXT1/3/5 to RGBA on upload, and drives two texture
+units plus fragment-program alpha test, blend, depth and colour mask. EGL and
+GLESv2 replace Vulkan for both drawing and presentation. The software
+rasterizer is retained but unreachable under `LIBRARY_APP`; a runtime switch
+to select it is still missing, so there is currently no CPU oracle for a
+given frame.
+
+Not yet validated. The next step is a fixed-scene measurement of JIT coverage,
+CPU/RSX split, rejected opcodes and unsupported system calls, then a decision
+on SPU/SPURS emulation, which the runtime still does not implement.
+
 See the [developer guide](DEVELOPMENT.md) for build and validation commands.
