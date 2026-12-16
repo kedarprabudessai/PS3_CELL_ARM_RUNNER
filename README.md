@@ -1,8 +1,23 @@
 # PS3 Cell ARM Runner (Cell ARM Lab)
 
-An ARM64 Android PlayStation 3 emulator and runtime featuring a PowerPC64 PPE/VMX interpreter, multi-threaded LV2/PPU scheduler, HLE PS3 system services (`cellGcmSys`, `cellSysutil`, `cellSync2`, `cellAudio`, `sys_fs`), multi-extent ISO 9660 disc reader, and a 256 MiB RSX 2D/3D software rasterizer.
+An ARM64 Android PlayStation 3 emulator and runtime featuring a PowerPC64 PPE/VMX ARM64 recompiler, multi-threaded LV2/PPU scheduler, HLE PS3 system services (`cellGcmSys`, `cellSysutil`, `cellSync2`, `cellAudio`, `sys_fs`), multi-extent ISO 9660 disc reader, and an RSX 2D/3D renderer that either translates NV40 programs to GLSL ES or uses the 256 MiB software rasterizer.
 
-**[Developer Guide](DEVELOPMENT.md)** · **[Android Launcher & Build Guide](dusk/external/launcher/README.md)** · **[Device Tests](dusk/external/STARTUP.md)** · **[Roadmap](ROADMAP.md)**
+**[Developer Guide](DEVELOPMENT.md)** · **[Android Launcher & Build Guide](dusk/external/launcher/README.md)** · **[Device Tests](dusk/external/STARTUP.md)** · **[Measurements](MEASUREMENTS.md)** · **[Roadmap](ROADMAP.md)**
+
+## Cell ARM Lab 0.8.0 (branch `v0.8.0-gles-jit`)
+
+Multi-block ARM64 recompiler plus an EGL/GLES3 renderer. Draws no longer
+rasterize on the CPU: NV40 vertex programs are translated to GLSL ES, DXT
+textures decode on upload, and 16 VRAM-keyed FBOs are reused across frames.
+
+On the reference device, San Andreas now reaches **live 3D gameplay at
+7.4 FPS steady** (5–9 FPS by scene), up from 0.91 FPS in 0.7.1, with ~100%
+JIT coverage of retired instructions. CJ, the bike, road, HUD, radar and
+markers render correctly. Audio is still silent because the runtime has no
+SPU/SPURS implementation, and world geometry beyond the immediate street is
+not drawn. Per-frame split is ~68 ms PPU and ~64 ms GL at 1,660 draws/frame.
+
+See [MEASUREMENTS.md](MEASUREMENTS.md) for the raw counters.
 
 ## Cell ARM Lab 0.7.1
 
@@ -22,7 +37,7 @@ The reference project reports these results on a Zenfone Max Pro M1 (Snapdragon 
 
 | Title | Verified Status | Notes & Current Limits |
 |---|---|---|
-| **Grand Theft Auto: San Andreas** (`BLES02219`) | Boots from local ISO + ELF through Rockstar intro logos, EULA (`Press X to Continue`), Main Menu, New Game, and loading screens into **live 3D Los Santos gameplay** with HUD (`$0`, clock, fist icon, radar, subtitles). | ~3.5–5.5 FPS in 3D on Snapdragon 636. NV40 skinning needs visual validation; audio output is silent. |
+| **Grand Theft Auto: San Andreas** (`BLES02219`) | Boots from local ISO + ELF through Rockstar intro logos, EULA (`Press X to Continue`), Main Menu, New Game, and loading screens into **live 3D Los Santos gameplay** with HUD (`$0`, clock, fist icon, radar, subtitles). | **7.4 FPS steady in 3D** on Snapdragon 636 with the 0.8.0 GLES path (5–9 FPS by scene); 0.91 FPS on the 0.7.1 Vulkan path. Audio output is silent and distant world geometry is missing. |
 | **Ping Pong · Cell Lab Frame** | Full bot match (0–11) and menu loop. | ~45–60 FPS in sampled intervals; direct framebuffer output. |
 | **Basicwater · Cell Lab Flight** | 720p Open Sea flight scene, aircraft + instruments, touch throttle (0% → 10%). | ~3 FPS in chase view; software rasterization, no sound. |
 

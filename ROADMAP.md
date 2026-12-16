@@ -49,8 +49,29 @@ rasterizer is retained but unreachable under `LIBRARY_APP`; a runtime switch
 to select it is still missing, so there is currently no CPU oracle for a
 given frame.
 
-Not yet validated. The next step is a fixed-scene measurement of JIT coverage,
-CPU/RSX split, rejected opcodes and unsupported system calls, then a decision
-on SPU/SPURS emulation, which the runtime still does not implement.
+Validated on 2026-12-16 on the reference device: 7.4 FPS steady in 3D
+(135 ms/frame, ~68 ms PPU and ~64 ms GL), ~100% JIT coverage of retired
+instructions, 1,660 draws per frame, audio still silent. Full counters are in
+[MEASUREMENTS.md](MEASUREMENTS.md).
+
+Next, in order:
+
+1. Audio and SPU work: `PCM=0` shows the game never reaches the audio
+   callback because there is no SPU/SPURS implementation for its job and
+   sound threads to start. Nothing in the renderer explains silent audio.
+2. Missing world geometry: distant ground and sky are not drawn while CJ,
+   the road and HUD are. Check whether the missing draws are culled,
+   dropped by a state guard, or sampling textures that never arrive.
+3. PPU throughput: ~50 M guest instructions per frame at ~440 M/s is the
+   frame-time floor. Dispatcher cost around `sc` bail-outs and emitted-code
+   quality (CR/carry traffic, register pressure) are the places to look.
+4. Draw submission: ~1,660 draws/frame at ~40 µs each is 45% of the frame.
+   Batching compatible draws or cutting redundant state calls is the only
+   lever that does not need new guest support.
+5. Capacity: the 96 MB JIT code cache fills after ~82k blocks and flushes,
+   which costs the ~550 ms frame spikes. Add eviction or stop creating a
+   new block for every mid-block re-entry.
+6. Restore a `cpu_raster` switch so the software path can be used as a
+   correctness oracle for a single frame.
 
 See the [developer guide](DEVELOPMENT.md) for build and validation commands.
